@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
 
 type groqRequest struct {
@@ -33,7 +34,7 @@ func GenerateProductDescription(apiKey, productName, keywords string) (string, e
 	)
 
 	reqBody := groqRequest{
-		Model: "openai/gpt-oss-20b",
+		Model: AgentModel,
 		Messages: []groqMessage{
 			{Role: "user", Content: prompt},
 		},
@@ -44,14 +45,14 @@ func GenerateProductDescription(apiKey, productName, keywords string) (string, e
 		return "", err
 	}
 
-	req, err := http.NewRequest("POST", "https://api.groq.com/openai/v1/chat/completions", bytes.NewBuffer(jsonBody))
+	req, err := http.NewRequest("POST", GroqChatURL, bytes.NewBuffer(jsonBody))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{}
+	client := &http.Client{Timeout: 20 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

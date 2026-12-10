@@ -292,3 +292,25 @@ extend type Query {
   allCustomers: [CustomerWithStats!]!
   allOrders: [OrderWithDetails!]!
 }
+
+type AgentProposal {
+  id: ID!
+  storeId: ID!
+  productId: ID
+  productName: String
+  actionType: String!
+  reasoning: String!
+  proposedPayload: String!
+  status: String!
+  createdAt: String!
+  reviewedAt: String
+}
+
+extend type Query {
+  agentProposals(status: String): [AgentProposal!]!
+}
+
+extend type Mutation {
+  runStoreAuditAgent: [AgentProposal!]!
+  reviewAgentProposal(proposalId: ID!, approve: Boolean!): AgentProposal!
+}

@@ -5,6 +5,7 @@ import { gql as gqlCore } from '@apollo/client'
 import { Link, useNavigate } from 'react-router-dom'
 import ProductManager from './ProductManager'
 import OrderList from './OrderList'
+import AgentAuditPanel from './AgentAuditPanel'
 
 const MY_STORE_QUERY = gqlCore`
   query MyStore {
@@ -197,6 +198,7 @@ function StoreDashboard() {
         </div>
       </div>
 
+      <AgentAuditPanel />
       <ProductManager storeId={store.id} />
       <OrderList />
     </div>
