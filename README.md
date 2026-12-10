@@ -2,44 +2,58 @@
 
 [![CI](https://github.com/Monalisakondpan/cartly/actions/workflows/ci.yml/badge.svg)](https://github.com/Monalisakondpan/cartly/actions/workflows/ci.yml)
 
-A full-stack, multi-tenant e-commerce platform — sellers create their own stores, customers browse and buy across the platform, and admins manage everything from a dedicated dashboard. Built across web and native mobile with a shared Go/GraphQL backend.
+A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit agent**. Sellers create their own stores, customers browse and buy across the platform, and admins manage everything from a dedicated dashboard. Web and native mobile clients share one Go/GraphQL backend.
+
+## Highlights
+- **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
+- **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
+- **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 56 automated tests (35 Go + 21 Vitest).
+- **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting and server-side ownership checks on every write.
 
 ## Tech Stack
 - **Backend:** Go · GraphQL (gqlgen) · PostgreSQL · JWT Auth · bcrypt
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (backend) · Vitest + React Testing Library (frontend)
-- **CI:** GitHub Actions — runs backend, frontend, and mobile tests/builds on every push
+- **Testing:** Go testing (35 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (21 tests)
+- **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
 Not yet deployed. Runs locally (see below); a Docker/cloud deployment step is not yet configured.
 
 ## Architecture
 
+```
 CARTLY/
-├── backend/ # Go GraphQL API + PostgreSQL
-├── frontend/ # React web app
-├── mobile/ # Expo React Native app
-└── .github/ # CI workflows
+├── backend/   # Go GraphQL API + PostgreSQL
+├── frontend/  # React web app
+├── mobile/    # Expo React Native app
+└── .github/   # CI workflows
+```
 
 
 All three clients (web, mobile) talk to the same backend API, ensuring feature parity and a single source of truth for business logic.
 
 ### Backend structure
 
+```
 backend/
-├── cmd/server/ # Entry point, HTTP server, CORS, middleware wiring
-├── graph/ # GraphQL schema + resolvers
-├── internal/
-│ ├── auth/ # JWT, password hashing, refresh/reset tokens
-│ ├── ai/ # LLM agent, guardrails, retries, eval scoring
-│ ├── email/ # Transactional email (welcome, order confirmation, password reset)
-│ ├── ratelimit/ # IP-based rate limiting
-│ ├── shipping/ # Package-size suggestion logic
-│ ├── storage/ # Image upload handling
-│ ├── config/ # Environment configuration
-│ └── db/ # Database connection
+├── cmd/server/      # Entry point, HTTP server, CORS, middleware wiring
+├── cmd/agenteval/   # Live LLM evaluation against quality thresholds
+├── graph/           # GraphQL schema, resolvers, agent service
+├── migrations/      # Versioned SQL migrations
+└── internal/
+    ├── ai/          # LLM agent, guardrails, retries, eval scoring
+    ├── auth/        # JWT, password hashing, refresh/reset tokens
+    ├── email/       # Transactional email (welcome, order confirmation, password reset)
+    ├── ratelimit/   # IP-based rate limiting
+    ├── shipping/    # Package-size suggestion logic
+    ├── storage/     # Image upload handling
+    ├── logger/      # Structured JSON logging (zerolog)
+    ├── config/      # Environment configuration
+    └── db/          # Database connection
+```
 
 
 ## Key Features
@@ -77,7 +91,7 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 ## Running Locally
 
 **Prerequisites**
-- Go 1.22+
+- Go 1.26+
 - Node.js 20+
 - PostgreSQL (with `pgcrypto` extension available)
 - Expo Go app (for mobile testing)
@@ -132,7 +146,7 @@ go test ./...
 cd frontend
 npm run test
 ```
-CI runs all three test suites (backend, frontend, mobile) automatically on every push via GitHub Actions. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
+CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions, with the race detector and `go vet` on the backend. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
 
 ### Agent tests and evaluation
 - **Unit tests** (`internal/ai/agent_test.go`) run the agent against a fake LLM server: retry on 503/429, recovery from malformed JSON, giving up after max retries, no retry on 401, and blocking hallucinated proposals.
@@ -150,4 +164,4 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Not yet deployed** — runs locally; cloud deployment is planned but not configured.
 
 ## Why This Project
-Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, with real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
+Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
