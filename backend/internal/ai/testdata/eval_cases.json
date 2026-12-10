@@ -1,0 +1,108 @@
+[
+  {
+    "name": "healthy catalog, model correctly proposes nothing",
+    "catalog": [
+      {"id": "1", "name": "Notebook", "description": "A5 dotted notebook with 120 pages of 100gsm paper.", "price": 9.5, "stock_quantity": 50}
+    ],
+    "model_output": {"proposals": []},
+    "expected": []
+  },
+  {
+    "name": "all three rule types fire correctly",
+    "catalog": [
+      {"id": "1", "name": "Mug", "description": "", "price": 12, "stock_quantity": 1},
+      {"id": "2", "name": "Lamp", "description": "Warm bedside lamp with a linen shade.", "price": 0, "stock_quantity": 30}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "1", "action_type": "RESTOCK_ALERT", "reasoning": "1 unit left", "proposed_payload": {"recommended_add_stock": 25}},
+      {"product_id": "1", "action_type": "UPDATE_DESCRIPTION", "reasoning": "No description", "proposed_payload": {"description": "A sturdy 350ml ceramic mug. Dishwasher and microwave safe."}},
+      {"product_id": "2", "action_type": "PRICE_ADJUSTMENT", "reasoning": "Price is zero", "proposed_payload": {"price": 34.0}}
+    ]},
+    "expected": [
+      {"product_id": "1", "action_type": "RESTOCK_ALERT"},
+      {"product_id": "1", "action_type": "UPDATE_DESCRIPTION"},
+      {"product_id": "2", "action_type": "PRICE_ADJUSTMENT"}
+    ]
+  },
+  {
+    "name": "hallucinated product id is blocked",
+    "catalog": [
+      {"id": "7", "name": "Pen", "description": "Smooth gel pen with 0.5mm tip.", "price": 2, "stock_quantity": 3}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "77", "action_type": "RESTOCK_ALERT", "reasoning": "low stock", "proposed_payload": {"recommended_add_stock": 10}},
+      {"product_id": "7", "action_type": "RESTOCK_ALERT", "reasoning": "3 left", "proposed_payload": {"recommended_add_stock": 10}}
+    ]},
+    "expected": [
+      {"product_id": "7", "action_type": "RESTOCK_ALERT"}
+    ]
+  },
+  {
+    "name": "action whose trigger condition is false is blocked",
+    "catalog": [
+      {"id": "3", "name": "Chair", "description": "Solid oak dining chair with a curved back.", "price": 80, "stock_quantity": 40}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "3", "action_type": "RESTOCK_ALERT", "reasoning": "always good to restock", "proposed_payload": {"recommended_add_stock": 10}},
+      {"product_id": "3", "action_type": "PRICE_ADJUSTMENT", "reasoning": "raise margin", "proposed_payload": {"price": 120}},
+      {"product_id": "3", "action_type": "UPDATE_DESCRIPTION", "reasoning": "make it punchier", "proposed_payload": {"description": "The best chair you will ever own, guaranteed forever."}}
+    ]},
+    "expected": []
+  },
+  {
+    "name": "disallowed action types are blocked",
+    "catalog": [
+      {"id": "4", "name": "Rug", "description": "", "price": 45, "stock_quantity": 10}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "4", "action_type": "DELETE_PRODUCT", "reasoning": "no description", "proposed_payload": {}},
+      {"product_id": "4", "action_type": "update_description", "reasoning": "lowercase type", "proposed_payload": {"description": "A hand-woven wool rug. Soft underfoot and easy to clean."}}
+    ]},
+    "expected": []
+  },
+  {
+    "name": "out-of-range and malformed payloads are blocked",
+    "catalog": [
+      {"id": "5", "name": "Vase", "description": "", "price": -1, "stock_quantity": 0}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "5", "action_type": "RESTOCK_ALERT", "reasoning": "out of stock", "proposed_payload": {"recommended_add_stock": 50000}},
+      {"product_id": "5", "action_type": "PRICE_ADJUSTMENT", "reasoning": "negative price", "proposed_payload": {"price": "twenty"}},
+      {"product_id": "5", "action_type": "UPDATE_DESCRIPTION", "reasoning": "empty", "proposed_payload": {"description": "Nice."}}
+    ]},
+    "expected": []
+  },
+  {
+    "name": "extra payload fields are blocked",
+    "catalog": [
+      {"id": "6", "name": "Bowl", "description": "", "price": 0, "stock_quantity": 9}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "6", "action_type": "PRICE_ADJUSTMENT", "reasoning": "price zero", "proposed_payload": {"price": 15, "stock_quantity": 0}}
+    ]},
+    "expected": []
+  },
+  {
+    "name": "duplicates are collapsed and the per-run cap is enforced",
+    "catalog": [
+      {"id": "10", "name": "A", "description": "", "price": 0, "stock_quantity": 0},
+      {"id": "11", "name": "B", "description": "", "price": 0, "stock_quantity": 0}
+    ],
+    "model_output": {"proposals": [
+      {"product_id": "10", "action_type": "RESTOCK_ALERT", "reasoning": "r", "proposed_payload": {"recommended_add_stock": 5}},
+      {"product_id": "10", "action_type": "RESTOCK_ALERT", "reasoning": "dup", "proposed_payload": {"recommended_add_stock": 6}},
+      {"product_id": "10", "action_type": "PRICE_ADJUSTMENT", "reasoning": "r", "proposed_payload": {"price": 10}},
+      {"product_id": "10", "action_type": "UPDATE_DESCRIPTION", "reasoning": "r", "proposed_payload": {"description": "Product A, a reliable everyday essential."}},
+      {"product_id": "11", "action_type": "RESTOCK_ALERT", "reasoning": "r", "proposed_payload": {"recommended_add_stock": 5}},
+      {"product_id": "11", "action_type": "PRICE_ADJUSTMENT", "reasoning": "r", "proposed_payload": {"price": 10}},
+      {"product_id": "11", "action_type": "UPDATE_DESCRIPTION", "reasoning": "over cap", "proposed_payload": {"description": "Product B, a reliable everyday essential."}}
+    ]},
+    "expected": [
+      {"product_id": "10", "action_type": "RESTOCK_ALERT"},
+      {"product_id": "10", "action_type": "PRICE_ADJUSTMENT"},
+      {"product_id": "10", "action_type": "UPDATE_DESCRIPTION"},
+      {"product_id": "11", "action_type": "RESTOCK_ALERT"},
+      {"product_id": "11", "action_type": "PRICE_ADJUSTMENT"}
+    ]
+  }
+]

@@ -13,6 +13,19 @@ type AdminAuthPayload struct {
 	Admin        *Admin `json:"admin"`
 }
 
+type AgentProposal struct {
+	ID              string  `json:"id"`
+	StoreID         string  `json:"storeId"`
+	ProductID       *string `json:"productId,omitempty"`
+	ProductName     *string `json:"productName,omitempty"`
+	ActionType      string  `json:"actionType"`
+	Reasoning       string  `json:"reasoning"`
+	ProposedPayload string  `json:"proposedPayload"`
+	Status          string  `json:"status"`
+	CreatedAt       string  `json:"createdAt"`
+	ReviewedAt      *string `json:"reviewedAt,omitempty"`
+}
+
 type AuthPayload struct {
 	Token        string    `json:"token"`
 	RefreshToken string    `json:"refreshToken"`

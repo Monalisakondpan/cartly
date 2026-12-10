@@ -297,11 +297,13 @@ type AgentProposal {
   id: ID!
   storeId: ID!
   productId: ID
+  productName: String
   actionType: String!
   reasoning: String!
   proposedPayload: String!
   status: String!
   createdAt: String!
+  reviewedAt: String
 }
 
 extend type Query {

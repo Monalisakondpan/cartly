@@ -48,6 +48,19 @@ type ComplexityRoot struct {
 		Token        func(childComplexity int) int
 	}
 
+	AgentProposal struct {
+		ActionType      func(childComplexity int) int
+		CreatedAt       func(childComplexity int) int
+		ID              func(childComplexity int) int
+		ProductID       func(childComplexity int) int
+		ProductName     func(childComplexity int) int
+		ProposedPayload func(childComplexity int) int
+		Reasoning       func(childComplexity int) int
+		ReviewedAt      func(childComplexity int) int
+		Status          func(childComplexity int) int
+		StoreID         func(childComplexity int) int
+	}
+
 	AuthPayload struct {
 		RefreshToken func(childComplexity int) int
 		Token        func(childComplexity int) int
@@ -114,6 +127,8 @@ type ComplexityRoot struct {
 		RegisterCustomer           func(childComplexity int, input model.RegisterCustomerInput) int
 		RequestPasswordReset       func(childComplexity int, emailAddress string, role string) int
 		ResetPassword              func(childComplexity int, token string, newPassword string) int
+		ReviewAgentProposal        func(childComplexity int, proposalID string, approve bool) int
+		RunStoreAuditAgent         func(childComplexity int) int
 		UpdateOrderStatus          func(childComplexity int, orderID string, input model.UpdateOrderStatusInput) int
 		UpdateProduct              func(childComplexity int, id string, input model.UpdateProductInput) int
 		UpdateStore                func(childComplexity int, input model.UpdateStoreInput) int
@@ -175,19 +190,20 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		AllCustomers  func(childComplexity int) int
-		AllOrders     func(childComplexity int) int
-		AllOwners     func(childComplexity int) int
-		AllStores     func(childComplexity int) int
-		Categories    func(childComplexity int, storeID string) int
-		Me            func(childComplexity int) int
-		MyOrders      func(childComplexity int) int
-		MyStore       func(childComplexity int) int
-		PlatformStats func(childComplexity int) int
-		ProductBySlug func(childComplexity int, storeID string, slug string) int
-		Products      func(childComplexity int, storeID string, search *string, categoryID *string, limit *int32, offset *int32) int
-		StoreBySlug   func(childComplexity int, slug string) int
-		Stores        func(childComplexity int) int
+		AgentProposals func(childComplexity int, status *string) int
+		AllCustomers   func(childComplexity int) int
+		AllOrders      func(childComplexity int) int
+		AllOwners      func(childComplexity int) int
+		AllStores      func(childComplexity int) int
+		Categories     func(childComplexity int, storeID string) int
+		Me             func(childComplexity int) int
+		MyOrders       func(childComplexity int) int
+		MyStore        func(childComplexity int) int
+		PlatformStats  func(childComplexity int) int
+		ProductBySlug  func(childComplexity int, storeID string, slug string) int
+		Products       func(childComplexity int, storeID string, search *string, categoryID *string, limit *int32, offset *int32) int
+		StoreBySlug    func(childComplexity int, slug string) int
+		Stores         func(childComplexity int) int
 	}
 
 	RefreshPayload struct {
@@ -237,6 +253,8 @@ type MutationResolver interface {
 	RefreshToken(ctx context.Context, refreshToken string) (*model.RefreshPayload, error)
 	RequestPasswordReset(ctx context.Context, emailAddress string, role string) (bool, error)
 	ResetPassword(ctx context.Context, token string, newPassword string) (bool, error)
+	RunStoreAuditAgent(ctx context.Context) ([]*model.AgentProposal, error)
+	ReviewAgentProposal(ctx context.Context, proposalID string, approve bool) (*model.AgentProposal, error)
 }
 type QueryResolver interface {
 	Products(ctx context.Context, storeID string, search *string, categoryID *string, limit *int32, offset *int32) ([]*model.Product, error)
@@ -252,6 +270,7 @@ type QueryResolver interface {
 	AllOwners(ctx context.Context) ([]*model.OwnerWithStats, error)
 	AllCustomers(ctx context.Context) ([]*model.CustomerWithStats, error)
 	AllOrders(ctx context.Context) ([]*model.OrderWithDetails, error)
+	AgentProposals(ctx context.Context, status *string) ([]*model.AgentProposal, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -303,6 +322,67 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AdminAuthPayload.Token(childComplexity), true
+
+	case "AgentProposal.actionType":
+		if e.ComplexityRoot.AgentProposal.ActionType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ActionType(childComplexity), true
+	case "AgentProposal.createdAt":
+		if e.ComplexityRoot.AgentProposal.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.CreatedAt(childComplexity), true
+	case "AgentProposal.id":
+		if e.ComplexityRoot.AgentProposal.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ID(childComplexity), true
+	case "AgentProposal.productId":
+		if e.ComplexityRoot.AgentProposal.ProductID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ProductID(childComplexity), true
+	case "AgentProposal.productName":
+		if e.ComplexityRoot.AgentProposal.ProductName == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ProductName(childComplexity), true
+	case "AgentProposal.proposedPayload":
+		if e.ComplexityRoot.AgentProposal.ProposedPayload == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ProposedPayload(childComplexity), true
+	case "AgentProposal.reasoning":
+		if e.ComplexityRoot.AgentProposal.Reasoning == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.Reasoning(childComplexity), true
+	case "AgentProposal.reviewedAt":
+		if e.ComplexityRoot.AgentProposal.ReviewedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.ReviewedAt(childComplexity), true
+	case "AgentProposal.status":
+		if e.ComplexityRoot.AgentProposal.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.Status(childComplexity), true
+	case "AgentProposal.storeId":
+		if e.ComplexityRoot.AgentProposal.StoreID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AgentProposal.StoreID(childComplexity), true
 
 	case "AuthPayload.refreshToken":
 		if e.ComplexityRoot.AuthPayload.RefreshToken == nil {
@@ -650,6 +730,23 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ResetPassword(childComplexity, args["token"].(string), args["newPassword"].(string)), true
+	case "Mutation.reviewAgentProposal":
+		if e.ComplexityRoot.Mutation.ReviewAgentProposal == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_reviewAgentProposal_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ReviewAgentProposal(childComplexity, args["proposalId"].(string), args["approve"].(bool)), true
+	case "Mutation.runStoreAuditAgent":
+		if e.ComplexityRoot.Mutation.RunStoreAuditAgent == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Mutation.RunStoreAuditAgent(childComplexity), true
 	case "Mutation.updateOrderStatus":
 		if e.ComplexityRoot.Mutation.UpdateOrderStatus == nil {
 			break
@@ -912,6 +1009,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Product.WeightGrams(childComplexity), true
 
+	case "Query.agentProposals":
+		if e.ComplexityRoot.Query.AgentProposals == nil {
+			break
+		}
+
+		args, err := ec.field_Query_agentProposals_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AgentProposals(childComplexity, args["status"].(*string)), true
 	case "Query.allCustomers":
 		if e.ComplexityRoot.Query.AllCustomers == nil {
 			break
@@ -1228,6 +1336,32 @@ func (ec *executionContext) childFields_AdminAuthPayload(ctx context.Context, fi
 		return ec.fieldContext_AdminAuthPayload_admin(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type AdminAuthPayload", field.Name)
+}
+
+func (ec *executionContext) childFields_AgentProposal(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_AgentProposal_id(ctx, field)
+	case "storeId":
+		return ec.fieldContext_AgentProposal_storeId(ctx, field)
+	case "productId":
+		return ec.fieldContext_AgentProposal_productId(ctx, field)
+	case "productName":
+		return ec.fieldContext_AgentProposal_productName(ctx, field)
+	case "actionType":
+		return ec.fieldContext_AgentProposal_actionType(ctx, field)
+	case "reasoning":
+		return ec.fieldContext_AgentProposal_reasoning(ctx, field)
+	case "proposedPayload":
+		return ec.fieldContext_AgentProposal_proposedPayload(ctx, field)
+	case "status":
+		return ec.fieldContext_AgentProposal_status(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_AgentProposal_createdAt(ctx, field)
+	case "reviewedAt":
+		return ec.fieldContext_AgentProposal_reviewedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type AgentProposal", field.Name)
 }
 
 func (ec *executionContext) childFields_AuthPayload(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -1832,6 +1966,28 @@ func (ec *executionContext) field_Mutation_resetPassword_args(ctx context.Contex
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_reviewAgentProposal_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "proposalId",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["proposalId"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "approve",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["approve"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_updateOrderStatus_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -1901,6 +2057,20 @@ func (ec *executionContext) field_Query___type_args(ctx context.Context, rawArgs
 		return nil, err
 	}
 	args["name"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_agentProposals_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "status",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["status"] = arg0
 	return args, nil
 }
 
@@ -2182,6 +2352,236 @@ func (ec *executionContext) fieldContext_AdminAuthPayload_admin(_ context.Contex
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _AgentProposal_id(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_storeId(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_storeId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StoreID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNID2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_storeId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_productId(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_productId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProductID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOID2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_productId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type ID does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_productName(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_productName(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProductName, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_productName(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_actionType(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_actionType(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ActionType, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_actionType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_reasoning(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_reasoning(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Reasoning, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_reasoning(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_proposedPayload(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_proposedPayload(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ProposedPayload, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_proposedPayload(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_status(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_createdAt(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _AgentProposal_reviewedAt(ctx context.Context, field graphql.CollectedField, obj *model.AgentProposal) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_AgentProposal_reviewedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ReviewedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_AgentProposal_reviewedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("AgentProposal", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
 func (ec *executionContext) _AuthPayload_token(ctx context.Context, field graphql.CollectedField, obj *model.AuthPayload) (ret graphql.Marshaler) {
@@ -3661,6 +4061,82 @@ func (ec *executionContext) fieldContext_Mutation_resetPassword(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_runStoreAuditAgent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_runStoreAuditAgent(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Mutation().RunStoreAuditAgent(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AgentProposal) graphql.Marshaler {
+			return ec.marshalNAgentProposal2ᚕᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposalᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_runStoreAuditAgent(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AgentProposal(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_reviewAgentProposal(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_reviewAgentProposal(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ReviewAgentProposal(ctx, fc.Args["proposalId"].(string), fc.Args["approve"].(bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.AgentProposal) graphql.Marshaler {
+			return ec.marshalNAgentProposal2ᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposal(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_reviewAgentProposal(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AgentProposal(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_reviewAgentProposal_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Order_id(ctx context.Context, field graphql.CollectedField, obj *model.Order) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -4981,6 +5457,50 @@ func (ec *executionContext) fieldContext_Query_allOrders(_ context.Context, fiel
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_OrderWithDetails(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_agentProposals(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_agentProposals(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AgentProposals(ctx, fc.Args["status"].(*string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.AgentProposal) graphql.Marshaler {
+			return ec.marshalNAgentProposal2ᚕᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposalᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_agentProposals(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_AgentProposal(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_agentProposals_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -7153,6 +7673,89 @@ func (ec *executionContext) _AdminAuthPayload(ctx context.Context, sel ast.Selec
 	return out
 }
 
+var agentProposalImplementors = []string{"AgentProposal"}
+
+func (ec *executionContext) _AgentProposal(ctx context.Context, sel ast.SelectionSet, obj *model.AgentProposal) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, agentProposalImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AgentProposal")
+		case "id":
+			out.Values[i] = ec._AgentProposal_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "storeId":
+			out.Values[i] = ec._AgentProposal_storeId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "productId":
+			out.Values[i] = ec._AgentProposal_productId(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "productName":
+			out.Values[i] = ec._AgentProposal_productName(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "actionType":
+			out.Values[i] = ec._AgentProposal_actionType(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reasoning":
+			out.Values[i] = ec._AgentProposal_reasoning(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "proposedPayload":
+			out.Values[i] = ec._AgentProposal_proposedPayload(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "status":
+			out.Values[i] = ec._AgentProposal_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "createdAt":
+			out.Values[i] = ec._AgentProposal_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reviewedAt":
+			out.Values[i] = ec._AgentProposal_reviewedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
 var authPayloadImplementors = []string{"AuthPayload"}
 
 func (ec *executionContext) _AuthPayload(ctx context.Context, sel ast.SelectionSet, obj *model.AuthPayload) graphql.Marshaler {
@@ -7673,6 +8276,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "resetPassword":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_resetPassword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "runStoreAuditAgent":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_runStoreAuditAgent(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "reviewAgentProposal":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_reviewAgentProposal(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -8387,6 +9004,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "agentProposals":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_agentProposals(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "__type":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Query___type(ctx, field)
@@ -9000,6 +9639,36 @@ func (ec *executionContext) marshalNAdminAuthPayload2ᚖcartlyᚋbackendᚋgraph
 		return graphql.Null
 	}
 	return ec._AdminAuthPayload(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNAgentProposal2cartlyᚋbackendᚋgraphᚋmodelᚐAgentProposal(ctx context.Context, sel ast.SelectionSet, v model.AgentProposal) graphql.Marshaler {
+	return ec._AgentProposal(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNAgentProposal2ᚕᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposalᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.AgentProposal) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNAgentProposal2ᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposal(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNAgentProposal2ᚖcartlyᚋbackendᚋgraphᚋmodelᚐAgentProposal(ctx context.Context, sel ast.SelectionSet, v *model.AgentProposal) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AgentProposal(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNAuthPayload2cartlyᚋbackendᚋgraphᚋmodelᚐAuthPayload(ctx context.Context, sel ast.SelectionSet, v model.AuthPayload) graphql.Marshaler {
