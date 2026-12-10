@@ -1,5 +1,7 @@
 # Cartly
 
+[![CI](https://github.com/Monalisakondpan/cartly/actions/workflows/ci.yml/badge.svg)](https://github.com/Monalisakondpan/cartly/actions/workflows/ci.yml)
+
 A full-stack, multi-tenant e-commerce platform — sellers create their own stores, customers browse and buy across the platform, and admins manage everything from a dedicated dashboard. Built across web and native mobile with a shared Go/GraphQL backend.
 
 ## Tech Stack
