@@ -42,11 +42,13 @@ jobs:
       - name: Install dependencies
         run: go mod download
       - name: Load database schema
+        env:
+          PGPASSWORD: ${{ env.DB_PASSWORD }}
         run: |
           sudo apt-get update && sudo apt-get install -y postgresql-client
-          PGPASSWORD=postgres psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/001_init.sql
-          PGPASSWORD=postgres psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/002_agent_proposals.sql
-          PGPASSWORD=postgres psql -h localhost -U postgres -d cartly -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
+          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/001_init.sql
+          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/002_agent_proposals.sql
+          psql -h localhost -U postgres -d cartly -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
       - name: Run tests
         run: go test -race ./...
       - name: Vet
