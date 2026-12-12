@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { PlatformStats, AdminStoreRow, AdminOwnerRow, AdminCustomerRow, AdminOrderRow } from './apiTypes'
 import { useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
@@ -61,7 +62,13 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const navigate = useNavigate()
   const [activeView, setActiveView] = useState<ActiveView>('stores')
 
-  const { data, loading, error, refetch } = useQuery(PLATFORM_DATA_QUERY, {
+  const { data, loading, error, refetch } = useQuery<{
+    platformStats: PlatformStats
+    allStores: AdminStoreRow[]
+    allOwners: AdminOwnerRow[]
+    allCustomers: AdminCustomerRow[]
+    allOrders: AdminOrderRow[]
+  }>(PLATFORM_DATA_QUERY, {
     context: {
       headers: {
         authorization: `Bearer ${adminToken}`,

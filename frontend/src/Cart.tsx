@@ -3,14 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
-
-type CartItem = {
-  id: string
-  name: string
-  price: number
-  imageUrl: string | null
-  quantity: number
-}
+import { readCart, normalizeQuantity, cartTotalCents, formatMoney, toCents, MAX_QUANTITY } from './cartUtils'
+import type { CartItem } from './cartUtils'
 
 function Cart() {
   const { slug } = useParams<{ slug: string }>()
@@ -24,8 +18,7 @@ function Cart() {
   const cartKey = `cart_${slug}`
 
   useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem(cartKey) || '[]')
-    setItems(stored)
+    setItems(readCart(cartKey))
   }, [cartKey])
 
   const updateCart = (newItems: CartItem[]) => {
@@ -33,7 +26,8 @@ function Cart() {
     localStorage.setItem(cartKey, JSON.stringify(newItems))
   }
 
-  const handleQuantityChange = (id: string, quantity: number) => {
+  const handleQuantityChange = (id: string, value: string) => {
+    const quantity = normalizeQuantity(value)
     const newItems = items.map((item) =>
       item.id === id ? { ...item, quantity } : item
     )
@@ -50,7 +44,7 @@ function Cart() {
     navigate('/explore')
   }
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const totalCents = cartTotalCents(items)
 
   return (
     <div>
@@ -123,16 +117,17 @@ function Cart() {
                   <div style={{ flex: 1 }}>
                     <strong>{item.name}</strong>
                     <div style={{ fontSize: '14px', color: 'var(--color-muted)' }}>
-                      ${item.price} each
+                      ${formatMoney(toCents(item.price))} each
                     </div>
                   </div>
                   <input
                     type="number"
                     min="1"
+                    max={MAX_QUANTITY}
+                    step="1"
+                    aria-label={`Quantity of ${item.name}`}
                     value={item.quantity}
-                    onChange={(e) =>
-                      handleQuantityChange(item.id, Number(e.target.value))
-                    }
+                    onChange={(e) => handleQuantityChange(item.id, e.target.value)}
                     style={{ width: '60px' }}
                   />
                   <button className="secondary" onClick={() => handleRemove(item.id)}>
@@ -150,7 +145,7 @@ function Cart() {
                 }}
               >
                 <span>Total</span>
-                <span>${total.toFixed(2)}</span>
+                <span>${formatMoney(totalCents)}</span>
               </div>
             </div>
 

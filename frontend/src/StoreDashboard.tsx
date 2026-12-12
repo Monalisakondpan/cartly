@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
+import type { Store } from './apiTypes'
 import { Link, useNavigate } from 'react-router-dom'
 import ProductManager from './ProductManager'
 import OrderList from './OrderList'
@@ -47,7 +48,7 @@ const DELETE_STORE_MUTATION = gqlCore`
 `
 
 function StoreDashboard() {
-  const { data, loading, error, refetch } = useQuery(MY_STORE_QUERY)
+  const { data, loading, error, refetch } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY)
   const [createStore] = useMutation(CREATE_STORE_MUTATION)
   const [updateStore] = useMutation(UPDATE_STORE_MUTATION)
   const [deleteStore] = useMutation(DELETE_STORE_MUTATION)

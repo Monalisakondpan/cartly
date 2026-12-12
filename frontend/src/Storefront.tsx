@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { Store, Product } from './apiTypes'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
@@ -39,13 +40,13 @@ function Storefront() {
   const isCustomerLoggedIn = !!customerToken
   const isOwnerLoggedIn = !!ownerToken
 
-  const { data: storeData, loading: storeLoading, error: storeError } = useQuery(
+  const { data: storeData, loading: storeLoading, error: storeError } = useQuery<{ storeBySlug: Store | null }>(
     STORE_BY_SLUG_QUERY,
     { variables: { slug } }
   )
   const store = storeData?.storeBySlug
 
-  const { data: productsData, loading: productsLoading } = useQuery(PRODUCTS_QUERY, {
+  const { data: productsData, loading: productsLoading } = useQuery<{ products: Product[] }>(PRODUCTS_QUERY, {
     variables: { storeId: store?.id },
     skip: !store,
   })

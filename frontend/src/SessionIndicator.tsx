@@ -1,5 +1,6 @@
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { Me } from './apiTypes'
 
 const ME_QUERY = gql`
   query Me {
@@ -16,7 +17,7 @@ type SessionIndicatorProps = {
 }
 
 function SessionIndicator({ token }: SessionIndicatorProps) {
-  const { data } = useQuery(ME_QUERY, {
+  const { data } = useQuery<{ me: Me | null }>(ME_QUERY, {
     context: {
       headers: {
         authorization: `Bearer ${token}`,

@@ -43,20 +43,19 @@ jobs:
       - name: Generate a throwaway JWT secret
         # Random for every run, so no secret is ever stored in the repository.
         run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-      - name: Load database schema
-        env:
-          PGPASSWORD: ${{ env.DB_PASSWORD }}
+      - name: Apply database migrations
         run: |
-          sudo apt-get update && sudo apt-get install -y postgresql-client
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/001_init.sql
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/002_agent_proposals.sql
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/003_refresh_token_indexes.sql
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/004_password_reset_tokens.sql
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/005_money_and_stock_checks.sql
-          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/006_foreign_key_indexes.sql
-          psql -h localhost -U postgres -d cartly -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
-      - name: Run tests
-        run: go test -race ./...
+          go run ./cmd/migrate
+          go run ./cmd/migrate status
+      - name: Run tests with coverage
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tail -1
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.out
       - name: Vet
         run: go vet ./...
       - name: Build
@@ -74,8 +73,10 @@ jobs:
           node-version: '20'
       - name: Install dependencies
         run: npm ci
-      - name: Type check
-        run: npx tsc --noEmit
+      - name: Type check and production build
+        # tsc --noEmit on the root tsconfig checks no files (it only has
+        # project references), which let a broken build pass CI.
+        run: npm run build
       - name: Run tests
         run: npm run test
 

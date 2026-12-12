@@ -43,6 +43,11 @@ const (
 )
 
 func main() {
+	// "server healthcheck" lets a container check itself without curl,
+	// which the minimal production image does not have.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck())
+	}
 	logger.Init()
 	if err := run(); err != nil {
 		zlog.Fatal().Msg(err.Error())
@@ -171,4 +176,21 @@ func maxBody(n int64, next http.Handler) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, n)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func healthcheck() int {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = defaultPort
+	}
+	client := http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }

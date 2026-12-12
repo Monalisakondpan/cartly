@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { Store } from './apiTypes'
 import BackButton from './BackButton'
-import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORES_QUERY = gql`
@@ -17,7 +17,7 @@ const STORES_QUERY = gql`
 `
 
 function ExploreStores() {
-  const { data, loading, error } = useQuery(STORES_QUERY)
+  const { data, loading, error } = useQuery<{ stores: Store[] }>(STORES_QUERY)
   const navigate = useNavigate()
   const isCustomerLoggedIn = !!localStorage.getItem('customerToken')
   const isOwnerLoggedIn = !!localStorage.getItem('token')
@@ -73,7 +73,7 @@ function ExploreStores() {
               gap: '20px',
             }}
           >
-            {data.stores.map((store: any) => (
+            {(data?.stores ?? []).map((store) => (
               <Link
                 key={store.id}
                 to={`/store/${store.slug}`}
