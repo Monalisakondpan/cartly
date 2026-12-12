@@ -32,7 +32,7 @@ func TestLoadOrderItems_OneQueryForManyOrders(t *testing.T) {
 		}
 	}
 
-	orders, err := (&queryResolver{f.r}).MyOrders(contextAsOwner(f.ownerID))
+	orders, err := (&queryResolver{f.r}).MyOrders(contextAsOwner(f.ownerID), nil, nil)
 	if err != nil || len(orders) != 6 {
 		t.Fatalf("MyOrders: %d orders, %v", len(orders), err)
 	}

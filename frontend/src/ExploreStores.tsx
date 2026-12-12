@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import Pager, { PAGE_SIZE, splitPage } from './Pager'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Store } from './apiTypes'
@@ -6,8 +8,8 @@ import BackButton from './BackButton'
 import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORES_QUERY = gql`
-  query Stores {
-    stores {
+  query Stores($limit: Int, $offset: Int) {
+    stores(limit: $limit, offset: $offset) {
       id
       name
       slug
@@ -17,7 +19,11 @@ const STORES_QUERY = gql`
 `
 
 function ExploreStores() {
-  const { data, loading, error } = useQuery<{ stores: Store[] }>(STORES_QUERY)
+  const [page, setPage] = useState(0)
+  const { data, loading, error } = useQuery<{ stores: Store[] }>(STORES_QUERY, {
+    variables: { limit: PAGE_SIZE + 1, offset: page * PAGE_SIZE },
+  })
+  const { items: stores, hasNext } = splitPage(data?.stores)
   const navigate = useNavigate()
   const isCustomerLoggedIn = !!localStorage.getItem('customerToken')
   const isOwnerLoggedIn = !!localStorage.getItem('token')
@@ -68,7 +74,7 @@ function ExploreStores() {
           <p>Loading stores...</p>
         ) : error ? (
           <p style={{ color: 'var(--color-error)' }}>Error: {error.message}</p>
-        ) : (data?.stores || []).length === 0 ? (
+        ) : stores.length === 0 && page === 0 ? (
           <p style={{ color: 'var(--color-muted)' }}>No stores yet. Check back soon!</p>
         ) : (
           <div
@@ -78,7 +84,7 @@ function ExploreStores() {
               gap: '20px',
             }}
           >
-            {(data?.stores ?? []).map((store) => (
+            {stores.map((store) => (
               <Link
                 key={store.id}
                 to={`/store/${store.slug}`}
@@ -99,6 +105,7 @@ function ExploreStores() {
             ))}
           </div>
         )}
+        <Pager page={page} hasNext={hasNext} onChange={setPage} label="Store pages" />
       </div>
     </div>
   )

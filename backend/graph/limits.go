@@ -69,6 +69,13 @@ func NewComplexity() ComplexityRoot {
 		return 1 + child*rows
 	}
 	c.Query.CustomerOrders = func(child int, limit, _ *int32) int { return pagedCost(child, limit) }
+	paged := func(child int, limit, _ *int32) int { return pagedCost(child, limit) }
+	c.Query.MyOrders = paged
+	c.Query.Stores = paged
+	c.Query.AllStores = paged
+	c.Query.AllOwners = paged
+	c.Query.AllCustomers = paged
+	c.Query.AllOrders = paged
 	return c
 }
 

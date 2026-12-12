@@ -183,7 +183,8 @@ extend type Mutation {
   createOrder(input: NewOrder!): Order!
 }
 extend type Query {
-  myOrders: [Order!]!
+  "Paged: limit 1-100 (default 50), offset from 0."
+  myOrders(limit: Int, offset: Int): [Order!]!
 }
 input UpdateOrderStatusInput {
   status: String!
@@ -237,7 +238,7 @@ type PlatformStats {
 }
 
 extend type Query {
-  allStores: [StoreWithOwner!]!
+  allStores(limit: Int, offset: Int): [StoreWithOwner!]!
   platformStats: PlatformStats!
 }
 
@@ -269,7 +270,8 @@ extend type Mutation {
 }
 
 extend type Query {
-  stores: [Store!]!
+  "Paged: limit 1-100 (default 50), offset from 0."
+  stores(limit: Int, offset: Int): [Store!]!
 }
 
 extend type Mutation {
@@ -313,9 +315,9 @@ type OrderWithDetails {
 }
 
 extend type Query {
-  allOwners: [OwnerWithStats!]!
-  allCustomers: [CustomerWithStats!]!
-  allOrders: [OrderWithDetails!]!
+  allOwners(limit: Int, offset: Int): [OwnerWithStats!]!
+  allCustomers(limit: Int, offset: Int): [CustomerWithStats!]!
+  allOrders(limit: Int, offset: Int): [OrderWithDetails!]!
 }
 
 type AgentProposal {

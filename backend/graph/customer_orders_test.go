@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"context"
 	"testing"
 
 	"cartly/backend/graph/model"
@@ -55,5 +56,38 @@ func TestCustomerOrdersShowsOnlyOwnOrdersNewestFirst(t *testing.T) {
 	// Owners and anonymous visitors can't use it.
 	if _, err := qr.CustomerOrders(contextAsOwner(f.ownerID), nil, nil); err == nil {
 		t.Error("owner could read customer orders")
+	}
+}
+
+func TestListsArePaged(t *testing.T) {
+	f := newOrderFixture(t, "paging")
+	mug := f.product(t, "mug", "1.00", 50)
+	var ids []string
+	for i := 0; i < 3; i++ {
+		o, err := f.order(&model.OrderItemInput{ProductID: mug, Quantity: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, o.ID)
+	}
+	qr := &queryResolver{f.r}
+	two, one := int32(2), int32(1)
+
+	page, err := qr.MyOrders(contextAsOwner(f.ownerID), &two, nil)
+	if err != nil || len(page) != 2 || page[0].ID != ids[2] {
+		t.Fatalf("first page: %v %v", page, err)
+	}
+	page, err = qr.MyOrders(contextAsOwner(f.ownerID), &two, &two)
+	if err != nil || len(page) != 1 || page[0].ID != ids[0] {
+		t.Fatalf("second page: %v %v", page, err)
+	}
+	stores, err := qr.Stores(context.Background(), &one, nil)
+	if err != nil || len(stores) != 1 {
+		t.Errorf("stores page: %d %v", len(stores), err)
+	}
+	for _, bad := range []struct{ l, o int32 }{{0, 0}, {101, 0}, {10, -1}, {10, MaxPageOffset + 1}} {
+		if _, err := qr.MyOrders(contextAsOwner(f.ownerID), &bad.l, &bad.o); err == nil {
+			t.Errorf("limit %d offset %d accepted", bad.l, bad.o)
+		}
 	}
 }

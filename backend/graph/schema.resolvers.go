@@ -1092,19 +1092,24 @@ func (r *queryResolver) CustomerOrders(ctx context.Context, limit *int32, offset
 }
 
 // MyOrders is the resolver for the myOrders field.
-func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
+func (r *queryResolver) MyOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
 		`SELECT o.id, o.store_id, o.customer_id, o.status, o.total
 		 FROM orders o
 		 JOIN stores s ON o.store_id = s.id
 		 WHERE s.user_id = $1
-		 ORDER BY o.id DESC`,
-		user.UserID,
+		 ORDER BY o.id DESC
+		 LIMIT $2 OFFSET $3`,
+		user.UserID, l, o,
 	)
 	if err != nil {
 		return nil, err
@@ -1131,12 +1136,16 @@ func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
 }
 
 // AllStores is the resolver for the allStores field.
-func (r *queryResolver) AllStores(ctx context.Context) ([]*model.StoreWithOwner, error) {
+func (r *queryResolver) AllStores(ctx context.Context, limit *int32, offset *int32) ([]*model.StoreWithOwner, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
 		`SELECT s.id, s.name, s.slug, u.email,
 		        COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''),
@@ -1144,7 +1153,9 @@ func (r *queryResolver) AllStores(ctx context.Context) ([]*model.StoreWithOwner,
 		        (SELECT COUNT(*) FROM orders WHERE store_id = s.id)
 		 FROM stores s
 		 JOIN users u ON s.user_id = u.id
-		 ORDER BY s.id`,
+		 ORDER BY s.id
+		 LIMIT $1 OFFSET $2`,
+		l, o,
 	)
 	if err != nil {
 		return nil, err
@@ -1184,9 +1195,14 @@ func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats
 }
 
 // Stores is the resolver for the stores field.
-func (r *queryResolver) Stores(ctx context.Context) ([]*model.Store, error) {
+func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32) ([]*model.Store, error) {
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores ORDER BY id`,
+		`SELECT id, user_id, name, slug, description FROM stores ORDER BY id LIMIT $1 OFFSET $2`,
+		l, o,
 	)
 	if err != nil {
 		return nil, err
@@ -1241,14 +1257,19 @@ func (r *queryResolver) Me(ctx context.Context) (*model.CurrentUser, error) {
 }
 
 // AllOwners is the resolver for the allOwners field.
-func (r *queryResolver) AllOwners(ctx context.Context) ([]*model.OwnerWithStats, error) {
+func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int32) ([]*model.OwnerWithStats, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, first_name, last_name, country FROM users WHERE role = 'owner' ORDER BY id`,
+		`SELECT id, email, first_name, last_name, country FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
+		l, o,
 	)
 	if err != nil {
 		return nil, err
@@ -1267,14 +1288,19 @@ func (r *queryResolver) AllOwners(ctx context.Context) ([]*model.OwnerWithStats,
 }
 
 // AllCustomers is the resolver for the allCustomers field.
-func (r *queryResolver) AllCustomers(ctx context.Context) ([]*model.CustomerWithStats, error) {
+func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *int32) ([]*model.CustomerWithStats, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, full_name FROM customers ORDER BY id`,
+		`SELECT id, email, full_name FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
+		l, o,
 	)
 	if err != nil {
 		return nil, err
@@ -1293,18 +1319,24 @@ func (r *queryResolver) AllCustomers(ctx context.Context) ([]*model.CustomerWith
 }
 
 // AllOrders is the resolver for the allOrders field.
-func (r *queryResolver) AllOrders(ctx context.Context) ([]*model.OrderWithDetails, error) {
+func (r *queryResolver) AllOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.OrderWithDetails, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := r.DB.Query(ctx,
 		`SELECT o.id, o.store_id, s.name, o.customer_id, c.email, o.status, o.total
 		 FROM orders o
 		 JOIN stores s ON o.store_id = s.id
 		 JOIN customers c ON o.customer_id = c.id
-		 ORDER BY o.id DESC`,
+		 ORDER BY o.id DESC
+		 LIMIT $1 OFFSET $2`,
+		l, o,
 	)
 	if err != nil {
 		return nil, err

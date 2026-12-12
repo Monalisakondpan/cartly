@@ -24,7 +24,7 @@ export type Product = {
 
 export type Category = { id: string; name: string; slug: string }
 
-export type OrderItem = { productId: string; quantity: number; priceAtPurchase: number }
+export type OrderItem = { productId: string; productName?: string | null; quantity: number; priceAtPurchase: number }
 
 export type Order = { id: string; status: string; total: number; items: OrderItem[] }
 

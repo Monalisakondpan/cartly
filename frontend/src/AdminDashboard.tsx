@@ -5,16 +5,17 @@ import type { PlatformStats, AdminStoreRow, AdminOwnerRow, AdminCustomerRow, Adm
 import { useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import Pager, { PAGE_SIZE, splitPage } from './Pager'
 
 const PLATFORM_DATA_QUERY = gql`
-  query PlatformData {
+  query PlatformData($limit: Int, $storesOffset: Int, $ownersOffset: Int, $customersOffset: Int, $ordersOffset: Int) {
     platformStats {
       totalStores
       totalOwners
       totalCustomers
       totalOrders
     }
-    allStores {
+    allStores(limit: $limit, offset: $storesOffset) {
       id
       name
       slug
@@ -23,19 +24,19 @@ const PLATFORM_DATA_QUERY = gql`
       productCount
       orderCount
     }
-    allOwners {
+    allOwners(limit: $limit, offset: $ownersOffset) {
       id
       email
       firstName
       lastName
       country
     }
-    allCustomers {
+    allCustomers(limit: $limit, offset: $customersOffset) {
       id
       email
       fullName
     }
-    allOrders {
+    allOrders(limit: $limit, offset: $ordersOffset) {
       id
       storeName
       customerEmail
@@ -61,6 +62,8 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const adminToken = localStorage.getItem('adminToken')
   const navigate = useNavigate()
   const [activeView, setActiveView] = useState<ActiveView>('stores')
+  const [pages, setPages] = useState({ stores: 0, owners: 0, customers: 0, orders: 0 })
+  const setPage = (list: keyof typeof pages) => (page: number) => setPages((p) => ({ ...p, [list]: page }))
 
   const { data, loading, error, refetch } = useQuery<{
     platformStats: PlatformStats
@@ -69,6 +72,13 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
     allCustomers: AdminCustomerRow[]
     allOrders: AdminOrderRow[]
   }>(PLATFORM_DATA_QUERY, {
+    variables: {
+      limit: PAGE_SIZE + 1,
+      storesOffset: pages.stores * PAGE_SIZE,
+      ownersOffset: pages.owners * PAGE_SIZE,
+      customersOffset: pages.customers * PAGE_SIZE,
+      ordersOffset: pages.orders * PAGE_SIZE,
+    },
     context: {
       headers: {
         authorization: `Bearer ${adminToken}`,
@@ -113,10 +123,10 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
   if (error) return <p style={{ color: 'red', textAlign: 'center', marginTop: '60px' }}>Error: {error.message}</p>
 
   const stats = data?.platformStats
-  const stores = data?.allStores || []
-  const owners = data?.allOwners || []
-  const customers = data?.allCustomers || []
-  const orders = data?.allOrders || []
+  const { items: stores, hasNext: moreStores } = splitPage(data?.allStores)
+  const { items: owners, hasNext: moreOwners } = splitPage(data?.allOwners)
+  const { items: customers, hasNext: moreCustomers } = splitPage(data?.allCustomers)
+  const { items: orders, hasNext: moreOrders } = splitPage(data?.allOrders)
 
   const cardStyle = (view: ActiveView) => ({
     textAlign: 'center' as const,
@@ -223,6 +233,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 ))
               )}
             </div>
+            <Pager page={pages.stores} hasNext={moreStores} onChange={setPage('stores')} label="Store pages" />
           </>
         )}
 
@@ -252,6 +263,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 ))
               )}
             </div>
+            <Pager page={pages.owners} hasNext={moreOwners} onChange={setPage('owners')} label="Owner pages" />
           </>
         )}
 
@@ -278,6 +290,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 ))
               )}
             </div>
+            <Pager page={pages.customers} hasNext={moreCustomers} onChange={setPage('customers')} label="Customer pages" />
           </>
         )}
 
@@ -313,6 +326,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 ))
               )}
             </div>
+            <Pager page={pages.orders} hasNext={moreOrders} onChange={setPage('orders')} label="Order pages" />
           </>
         )}
       </div>

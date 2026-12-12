@@ -196,20 +196,20 @@ type ComplexityRoot struct {
 
 	Query struct {
 		AgentProposals func(childComplexity int, status *string) int
-		AllCustomers   func(childComplexity int) int
-		AllOrders      func(childComplexity int) int
-		AllOwners      func(childComplexity int) int
-		AllStores      func(childComplexity int) int
+		AllCustomers   func(childComplexity int, limit *int32, offset *int32) int
+		AllOrders      func(childComplexity int, limit *int32, offset *int32) int
+		AllOwners      func(childComplexity int, limit *int32, offset *int32) int
+		AllStores      func(childComplexity int, limit *int32, offset *int32) int
 		Categories     func(childComplexity int, storeID string) int
 		CustomerOrders func(childComplexity int, limit *int32, offset *int32) int
 		Me             func(childComplexity int) int
-		MyOrders       func(childComplexity int) int
+		MyOrders       func(childComplexity int, limit *int32, offset *int32) int
 		MyStore        func(childComplexity int) int
 		PlatformStats  func(childComplexity int) int
 		ProductBySlug  func(childComplexity int, storeID string, slug string) int
 		Products       func(childComplexity int, storeID string, search *string, categoryID *string, limit *int32, offset *int32) int
 		StoreBySlug    func(childComplexity int, slug string) int
-		Stores         func(childComplexity int) int
+		Stores         func(childComplexity int, limit *int32, offset *int32) int
 	}
 
 	RefreshPayload struct {
@@ -272,14 +272,14 @@ type QueryResolver interface {
 	StoreBySlug(ctx context.Context, slug string) (*model.Store, error)
 	ProductBySlug(ctx context.Context, storeID string, slug string) (*model.Product, error)
 	CustomerOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error)
-	MyOrders(ctx context.Context) ([]*model.Order, error)
-	AllStores(ctx context.Context) ([]*model.StoreWithOwner, error)
+	MyOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error)
+	AllStores(ctx context.Context, limit *int32, offset *int32) ([]*model.StoreWithOwner, error)
 	PlatformStats(ctx context.Context) (*model.PlatformStats, error)
-	Stores(ctx context.Context) ([]*model.Store, error)
+	Stores(ctx context.Context, limit *int32, offset *int32) ([]*model.Store, error)
 	Me(ctx context.Context) (*model.CurrentUser, error)
-	AllOwners(ctx context.Context) ([]*model.OwnerWithStats, error)
-	AllCustomers(ctx context.Context) ([]*model.CustomerWithStats, error)
-	AllOrders(ctx context.Context) ([]*model.OrderWithDetails, error)
+	AllOwners(ctx context.Context, limit *int32, offset *int32) ([]*model.OwnerWithStats, error)
+	AllCustomers(ctx context.Context, limit *int32, offset *int32) ([]*model.CustomerWithStats, error)
+	AllOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.OrderWithDetails, error)
 	AgentProposals(ctx context.Context, status *string) ([]*model.AgentProposal, error)
 }
 
@@ -1070,25 +1070,45 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.ComplexityRoot.Query.AllCustomers(childComplexity), true
+		args, err := ec.field_Query_allCustomers_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AllCustomers(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.allOrders":
 		if e.ComplexityRoot.Query.AllOrders == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Query.AllOrders(childComplexity), true
+		args, err := ec.field_Query_allOrders_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AllOrders(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.allOwners":
 		if e.ComplexityRoot.Query.AllOwners == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Query.AllOwners(childComplexity), true
+		args, err := ec.field_Query_allOwners_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AllOwners(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.allStores":
 		if e.ComplexityRoot.Query.AllStores == nil {
 			break
 		}
 
-		return e.ComplexityRoot.Query.AllStores(childComplexity), true
+		args, err := ec.field_Query_allStores_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.AllStores(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.categories":
 		if e.ComplexityRoot.Query.Categories == nil {
 			break
@@ -1123,7 +1143,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.ComplexityRoot.Query.MyOrders(childComplexity), true
+		args, err := ec.field_Query_myOrders_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.MyOrders(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 	case "Query.myStore":
 		if e.ComplexityRoot.Query.MyStore == nil {
 			break
@@ -1174,7 +1199,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			break
 		}
 
-		return e.ComplexityRoot.Query.Stores(childComplexity), true
+		args, err := ec.field_Query_stores_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.Stores(childComplexity, args["limit"].(*int32), args["offset"].(*int32)), true
 
 	case "RefreshPayload.refreshToken":
 		if e.ComplexityRoot.RefreshPayload.RefreshToken == nil {
@@ -2174,6 +2204,94 @@ func (ec *executionContext) field_Query_agentProposals_args(ctx context.Context,
 	return args, nil
 }
 
+func (ec *executionContext) field_Query_allCustomers_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_allOrders_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_allOwners_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_allStores_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Query_categories_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -2189,6 +2307,28 @@ func (ec *executionContext) field_Query_categories_args(ctx context.Context, raw
 }
 
 func (ec *executionContext) field_Query_customerOrders_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_myOrders_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
@@ -2289,6 +2429,28 @@ func (ec *executionContext) field_Query_storeBySlug_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["slug"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_stores_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "limit",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["limit"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "offset",
+		func(ctx context.Context, v any) (*int32, error) {
+			return ec.unmarshalOInt2ᚖint32(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["offset"] = arg1
 	return args, nil
 }
 
@@ -5516,7 +5678,8 @@ func (ec *executionContext) _Query_myOrders(ctx context.Context, field graphql.C
 			return ec.fieldContext_Query_myOrders(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().MyOrders(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().MyOrders(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.Order) graphql.Marshaler {
@@ -5526,7 +5689,7 @@ func (ec *executionContext) _Query_myOrders(ctx context.Context, field graphql.C
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_myOrders(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_myOrders(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5535,6 +5698,17 @@ func (ec *executionContext) fieldContext_Query_myOrders(_ context.Context, field
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Order(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_myOrders_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5548,7 +5722,8 @@ func (ec *executionContext) _Query_allStores(ctx context.Context, field graphql.
 			return ec.fieldContext_Query_allStores(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().AllStores(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AllStores(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.StoreWithOwner) graphql.Marshaler {
@@ -5558,7 +5733,7 @@ func (ec *executionContext) _Query_allStores(ctx context.Context, field graphql.
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_allStores(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_allStores(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5567,6 +5742,17 @@ func (ec *executionContext) fieldContext_Query_allStores(_ context.Context, fiel
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_StoreWithOwner(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_allStores_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5612,7 +5798,8 @@ func (ec *executionContext) _Query_stores(ctx context.Context, field graphql.Col
 			return ec.fieldContext_Query_stores(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().Stores(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().Stores(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.Store) graphql.Marshaler {
@@ -5622,7 +5809,7 @@ func (ec *executionContext) _Query_stores(ctx context.Context, field graphql.Col
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_stores(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_stores(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5631,6 +5818,17 @@ func (ec *executionContext) fieldContext_Query_stores(_ context.Context, field g
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_Store(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_stores_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5676,7 +5874,8 @@ func (ec *executionContext) _Query_allOwners(ctx context.Context, field graphql.
 			return ec.fieldContext_Query_allOwners(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().AllOwners(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AllOwners(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.OwnerWithStats) graphql.Marshaler {
@@ -5686,7 +5885,7 @@ func (ec *executionContext) _Query_allOwners(ctx context.Context, field graphql.
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_allOwners(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_allOwners(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5695,6 +5894,17 @@ func (ec *executionContext) fieldContext_Query_allOwners(_ context.Context, fiel
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_OwnerWithStats(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_allOwners_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5708,7 +5918,8 @@ func (ec *executionContext) _Query_allCustomers(ctx context.Context, field graph
 			return ec.fieldContext_Query_allCustomers(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().AllCustomers(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AllCustomers(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.CustomerWithStats) graphql.Marshaler {
@@ -5718,7 +5929,7 @@ func (ec *executionContext) _Query_allCustomers(ctx context.Context, field graph
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_allCustomers(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_allCustomers(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5727,6 +5938,17 @@ func (ec *executionContext) fieldContext_Query_allCustomers(_ context.Context, f
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_CustomerWithStats(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_allCustomers_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -5740,7 +5962,8 @@ func (ec *executionContext) _Query_allOrders(ctx context.Context, field graphql.
 			return ec.fieldContext_Query_allOrders(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().AllOrders(ctx)
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().AllOrders(ctx, fc.Args["limit"].(*int32), fc.Args["offset"].(*int32))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.OrderWithDetails) graphql.Marshaler {
@@ -5750,7 +5973,7 @@ func (ec *executionContext) _Query_allOrders(ctx context.Context, field graphql.
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_Query_allOrders(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_Query_allOrders(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	fc = &graphql.FieldContext{
 		Object:     "Query",
 		Field:      field,
@@ -5759,6 +5982,17 @@ func (ec *executionContext) fieldContext_Query_allOrders(_ context.Context, fiel
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_OrderWithDetails(ctx, field)
 		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_allOrders_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }

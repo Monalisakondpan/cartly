@@ -44,7 +44,7 @@ func TestDeleteProduct_OrderedIsArchivedAndHistoryKept(t *testing.T) {
 	if _, err := f.order(&model.OrderItemInput{ProductID: p, Quantity: 1}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("archived product must not be orderable: %v", err)
 	}
-	orders, _ := q.MyOrders(contextAsOwner(f.ownerID))
+	orders, _ := q.MyOrders(contextAsOwner(f.ownerID), nil, nil)
 	if len(orders) != 1 || orders[0].ID != o.ID || len(orders[0].Items) != 1 {
 		t.Error("order history lost")
 	}
