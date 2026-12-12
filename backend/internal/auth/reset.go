@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"cartly/backend/internal/apperr"
 )
 
 // ResetTokenTTL is how long a password reset link stays valid.
@@ -19,7 +21,7 @@ const ResetRequestCooldown = time.Minute
 
 // ErrInvalidResetToken is deliberately the same for unknown, used and
 // expired links, so the response reveals nothing about the token.
-var ErrInvalidResetToken = errors.New("this reset link is invalid or has expired, please request a new one")
+var ErrInvalidResetToken error = apperr.New(apperr.BadInput, "this reset link is invalid or has expired, please request a new one")
 
 func GenerateResetToken() (string, error) {
 	bytes := make([]byte, 32)

@@ -1,7 +1,7 @@
 package graph
 
 import (
-	"fmt"
+	"cartly/backend/internal/apperr"
 
 	"cartly/backend/internal/gqlguard"
 )
@@ -39,13 +39,13 @@ func productPage(limit, offset *int32) (int32, int32, error) {
 	l, o := int32(DefaultProductLimit), int32(0)
 	if limit != nil {
 		if *limit < 1 || *limit > MaxProductLimit {
-			return 0, 0, fmt.Errorf("limit must be between 1 and %d", MaxProductLimit)
+			return 0, 0, apperr.New(apperr.BadInput, "limit must be between 1 and %d", MaxProductLimit)
 		}
 		l = *limit
 	}
 	if offset != nil {
 		if *offset < 0 || *offset > MaxProductOffset {
-			return 0, 0, fmt.Errorf("offset must be between 0 and %d", MaxProductOffset)
+			return 0, 0, apperr.New(apperr.BadInput, "offset must be between 0 and %d", MaxProductOffset)
 		}
 		o = *offset
 	}

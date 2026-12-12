@@ -9,16 +9,18 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"cartly/backend/internal/apperr"
 )
 
 // RefreshTokenTTL is how long a refresh token stays valid if it is not used.
 const RefreshTokenTTL = 30 * 24 * time.Hour
 
 var (
-	ErrInvalidRefreshToken = errors.New("invalid or expired session, please log in again")
+	ErrInvalidRefreshToken error = apperr.New(apperr.Unauthenticated, "invalid or expired session, please log in again")
 	// ErrRefreshTokenReuse means an already-used token came back. That only
 	// happens if a token was copied, so every session of that user is ended.
-	ErrRefreshTokenReuse = errors.New("session was revoked for your security, please log in again")
+	ErrRefreshTokenReuse error = apperr.New(apperr.Unauthenticated, "session was revoked for your security, please log in again")
 )
 
 type DBTX interface {

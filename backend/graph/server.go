@@ -24,6 +24,11 @@ func NewServer(resolver *Resolver, production bool) *handler.Server {
 	srv.AddTransport(transport.POST{})
 	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
 	srv.SetParserTokenLimit(MaxQueryTokens)
+	srv.SetErrorPresenter(presentError)
+	srv.SetRecoverFunc(recoverPanic)
+	// "Did you mean ...?" hints would reveal field names even with
+	// introspection off.
+	srv.SetDisableSuggestion(production)
 	if !production {
 		srv.Use(extension.Introspection{})
 	}

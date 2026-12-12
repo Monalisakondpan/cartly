@@ -8,6 +8,7 @@ package graph
 import (
 	"cartly/backend/graph/model"
 	"cartly/backend/internal/ai"
+	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/shipping"
@@ -23,23 +24,23 @@ import (
 func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewProduct) (*model.Product, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	var storeOwner string
 	err := r.DB.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, input.StoreID).Scan(&storeOwner)
 	if err != nil || storeOwner != user.UserID {
-		return nil, fmt.Errorf("unauthorized: you do not own this store")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
 	}
 
 	if len(input.Name) > 255 {
-		return nil, fmt.Errorf("product name must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "product name must be 255 characters or fewer")
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, fmt.Errorf("description must be 1000 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
 	if len(input.Slug) > 255 {
-		return nil, fmt.Errorf("slug must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
 
 	var product model.Product
@@ -97,10 +98,10 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 		input.Email,
 	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash)
 	if err != nil {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	token, err := auth.GenerateToken(user.ID, user.Role, r.Config.JWTSecret)
 	if err != nil {
@@ -124,16 +125,16 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 func (r *mutationResolver) CreateStore(ctx context.Context, input model.NewStore) (*model.Store, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 	if len(input.Name) > 255 {
-		return nil, fmt.Errorf("store name must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "store name must be 255 characters or fewer")
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, fmt.Errorf("description must be 1000 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
 	if len(input.Slug) > 255 {
-		return nil, fmt.Errorf("slug must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
 
 	var store model.Store
@@ -153,16 +154,16 @@ func (r *mutationResolver) CreateStore(ctx context.Context, input model.NewStore
 func (r *mutationResolver) UpdateStore(ctx context.Context, input model.UpdateStoreInput) (*model.Store, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 	if input.Name != nil && len(*input.Name) > 255 {
-		return nil, fmt.Errorf("store name must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "store name must be 255 characters or fewer")
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, fmt.Errorf("description must be 1000 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
 	if input.Slug != nil && len(*input.Slug) > 255 {
-		return nil, fmt.Errorf("slug must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
 
 	var store model.Store
@@ -176,7 +177,7 @@ func (r *mutationResolver) UpdateStore(ctx context.Context, input model.UpdateSt
 		input.Name, input.Slug, input.Description, user.UserID,
 	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
-		return nil, fmt.Errorf("store not found or update failed")
+		return nil, apperr.New(apperr.NotFound, "store not found or update failed")
 	}
 	return &store, nil
 }
@@ -185,16 +186,16 @@ func (r *mutationResolver) UpdateStore(ctx context.Context, input model.UpdateSt
 func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input model.UpdateProductInput) (*model.Product, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 	if input.Name != nil && len(*input.Name) > 255 {
-		return nil, fmt.Errorf("product name must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "product name must be 255 characters or fewer")
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, fmt.Errorf("description must be 1000 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
 	if input.Slug != nil && len(*input.Slug) > 255 {
-		return nil, fmt.Errorf("slug must be 255 characters or fewer")
+		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
 
 	var product model.Product
@@ -216,7 +217,7 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 		input.Name, input.CategoryID, input.Slug, input.Description, input.Price, input.StockQuantity, input.ImageURL, input.WeightGrams, id, user.UserID,
 	).Scan(&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams)
 	if err != nil {
-		return nil, fmt.Errorf("product not found or unauthorized")
+		return nil, apperr.New(apperr.NotFound, "product not found or unauthorized")
 	}
 	suggested := shipping.SuggestPackage(product.WeightGrams)
 	product.SuggestedPackage = &suggested
@@ -227,7 +228,7 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 func (r *mutationResolver) DeleteProduct(ctx context.Context, id string) (bool, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return false, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	result, err := r.DB.Exec(ctx,
@@ -243,7 +244,7 @@ func (r *mutationResolver) DeleteProduct(ctx context.Context, id string) (bool, 
 	}
 
 	if result.RowsAffected() == 0 {
-		return false, fmt.Errorf("product not found or unauthorized")
+		return false, apperr.New(apperr.NotFound, "product not found or unauthorized")
 	}
 
 	return true, nil
@@ -253,13 +254,13 @@ func (r *mutationResolver) DeleteProduct(ctx context.Context, id string) (bool, 
 func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCategory) (*model.Category, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	var storeOwner string
 	err := r.DB.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, input.StoreID).Scan(&storeOwner)
 	if err != nil || storeOwner != user.UserID {
-		return nil, fmt.Errorf("unauthorized: you do not own this store")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
 	}
 
 	var category model.Category
@@ -341,10 +342,10 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 		input.Email,
 	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash)
 	if err != nil {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
 	if err != nil {
@@ -368,7 +369,7 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder) (*model.Order, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "customer" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as a customer")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
 	}
 
 	if input.IdempotencyKey != nil && *input.IdempotencyKey != "" {
@@ -416,10 +417,10 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 			item.ProductID, input.StoreID,
 		).Scan(&price, &stock)
 		if err != nil {
-			return nil, fmt.Errorf("product not found: %s", item.ProductID)
+			return nil, apperr.New(apperr.NotFound, "product not found: %s", item.ProductID)
 		}
 		if item.Quantity > stock {
-			return nil, fmt.Errorf("insufficient stock for product %s: requested %d, available %d", item.ProductID, item.Quantity, stock)
+			return nil, apperr.New(apperr.Conflict, "insufficient stock for product %s: requested %d, available %d", item.ProductID, item.Quantity, stock)
 		}
 
 		_, err = tx.Exec(ctx,
@@ -484,7 +485,7 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string, input model.UpdateOrderStatusInput) (*model.Order, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	var order model.Order
@@ -499,7 +500,7 @@ func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string
 		input.Status, orderID, user.UserID,
 	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
 	if err != nil {
-		return nil, fmt.Errorf("order not found or unauthorized")
+		return nil, apperr.New(apperr.NotFound, "order not found or unauthorized")
 	}
 
 	return &order, nil
@@ -509,7 +510,7 @@ func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string
 func (r *mutationResolver) GenerateProductDescription(ctx context.Context, name string, keywords *string) (string, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return "", fmt.Errorf("unauthorized: must be logged in as an owner")
+		return "", apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	keywordStr := ""
@@ -519,7 +520,8 @@ func (r *mutationResolver) GenerateProductDescription(ctx context.Context, name 
 
 	description, err := ai.GenerateProductDescription(r.Config.GroqAPIKey, name, keywordStr)
 	if err != nil {
-		return "", err
+		zlog.Error().Err(err).Msg("product description generation failed")
+		return "", apperr.New(apperr.Unavailable, "could not generate a description, please try again later")
 	}
 
 	return description, nil
@@ -529,7 +531,7 @@ func (r *mutationResolver) GenerateProductDescription(ctx context.Context, name 
 func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return false, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	tx, err := r.DB.Begin(ctx)
@@ -541,7 +543,7 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 	var storeID string
 	err = tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID)
 	if err != nil {
-		return false, fmt.Errorf("store not found")
+		return false, apperr.New(apperr.NotFound, "store not found")
 	}
 
 	_, err = tx.Exec(ctx,
@@ -591,10 +593,10 @@ func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdmi
 		input.Email,
 	).Scan(&admin.ID, &admin.Email, &passwordHash)
 	if err != nil {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, fmt.Errorf("invalid email or password")
+		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
 	}
 	token, err := auth.GenerateToken(admin.ID, "admin", r.Config.JWTSecret)
 	if err != nil {
@@ -618,7 +620,7 @@ func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdmi
 func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string) (bool, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return false, fmt.Errorf("unauthorized: admin access required")
+		return false, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	tx, err := r.DB.Begin(ctx)
@@ -630,7 +632,7 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 	var ownerID string
 	err = tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, storeID).Scan(&ownerID)
 	if err != nil {
-		return false, fmt.Errorf("store not found")
+		return false, apperr.New(apperr.NotFound, "store not found")
 	}
 
 	_, err = tx.Exec(ctx,
@@ -678,7 +680,7 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken string
 			return nil, err
 		}
 		zlog.Error().Err(err).Msg("refresh token rotation failed")
-		return nil, fmt.Errorf("could not refresh your session, please log in again")
+		return nil, apperr.New(apperr.Unavailable, "could not refresh your session, please log in again")
 	}
 
 	newToken, err := auth.GenerateToken(subjectID, role, r.Config.JWTSecret)
@@ -697,7 +699,7 @@ func (r *mutationResolver) Logout(ctx context.Context, refreshToken string) (boo
 	// Always succeed, so this endpoint can't be used to test whether a token exists.
 	if err := auth.RevokeRefreshToken(ctx, r.DB, refreshToken); err != nil {
 		zlog.Error().Err(err).Msg("logout: could not revoke refresh token")
-		return false, fmt.Errorf("could not log out, please try again")
+		return false, apperr.New(apperr.Unavailable, "could not log out, please try again")
 	}
 	return true, nil
 }
@@ -706,11 +708,11 @@ func (r *mutationResolver) Logout(ctx context.Context, refreshToken string) (boo
 func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil {
-		return false, fmt.Errorf("unauthorized: must be logged in")
+		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in")
 	}
 	if err := auth.RevokeAllRefreshTokens(ctx, r.DB, user.UserID, user.Role); err != nil {
 		zlog.Error().Err(err).Msg("logoutAllDevices: could not revoke sessions")
-		return false, fmt.Errorf("could not log out other devices, please try again")
+		return false, apperr.New(apperr.Unavailable, "could not log out other devices, please try again")
 	}
 	zlog.Info().Str("subject_id", user.UserID).Str("role", user.Role).Msg("all sessions revoked by user")
 	return true, nil
@@ -729,7 +731,7 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 	case "admin":
 		tableName = "admins"
 	default:
-		return false, fmt.Errorf("invalid role")
+		return false, apperr.New(apperr.BadInput, "invalid role")
 	}
 
 	// Unknown emails get the same "true" answer as real ones, so this form
@@ -795,7 +797,7 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 			return false, err
 		}
 		zlog.Error().Err(err).Msg("reset password: could not consume token")
-		return false, fmt.Errorf("could not reset your password, please try again")
+		return false, apperr.New(apperr.Unavailable, "could not reset your password, please try again")
 	}
 
 	var tableName string
@@ -815,7 +817,7 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	res, err := tx.Exec(ctx, query, hashedPassword, subjectID)
 	if err != nil {
 		zlog.Error().Err(err).Msg("reset password: could not update password")
-		return false, fmt.Errorf("could not reset your password, please try again")
+		return false, apperr.New(apperr.Unavailable, "could not reset your password, please try again")
 	}
 	if res.RowsAffected() != 1 {
 		// The account was deleted after the link was sent.
@@ -857,7 +859,7 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 	argPos := 2
 
 	if search != nil && len(*search) > MaxSearchLength {
-		return nil, fmt.Errorf("search must be at most %d characters", MaxSearchLength)
+		return nil, apperr.New(apperr.BadInput, "search must be at most %d characters", MaxSearchLength)
 	}
 	if search != nil && *search != "" {
 		query += fmt.Sprintf(" AND name ILIKE $%d", argPos)
@@ -900,7 +902,7 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 func (r *queryResolver) MyStore(ctx context.Context) (*model.Store, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil {
-		return nil, fmt.Errorf("unauthorized: must be logged in")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in")
 	}
 
 	var store model.Store
@@ -969,7 +971,7 @@ func (r *queryResolver) ProductBySlug(ctx context.Context, storeID string, slug 
 func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
 	rows, err := r.DB.Query(ctx,
@@ -1020,7 +1022,7 @@ func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
 func (r *queryResolver) AllStores(ctx context.Context) ([]*model.StoreWithOwner, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return nil, fmt.Errorf("unauthorized: admin access required")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	rows, err := r.DB.Query(ctx,
@@ -1052,7 +1054,7 @@ func (r *queryResolver) AllStores(ctx context.Context) ([]*model.StoreWithOwner,
 func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return nil, fmt.Errorf("unauthorized: admin access required")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	var stats model.PlatformStats
@@ -1120,7 +1122,7 @@ func (r *queryResolver) Me(ctx context.Context) (*model.CurrentUser, error) {
 		tableName = "admins"
 		nameColumn = "NULL"
 	default:
-		return nil, fmt.Errorf("unknown role")
+		return nil, apperr.New(apperr.BadInput, "unknown role")
 	}
 
 	query := fmt.Sprintf(`SELECT email, %s FROM %s WHERE id = $1`, nameColumn, tableName)
@@ -1136,7 +1138,7 @@ func (r *queryResolver) Me(ctx context.Context) (*model.CurrentUser, error) {
 func (r *queryResolver) AllOwners(ctx context.Context) ([]*model.OwnerWithStats, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return nil, fmt.Errorf("unauthorized: admin access required")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	rows, err := r.DB.Query(ctx,
@@ -1162,7 +1164,7 @@ func (r *queryResolver) AllOwners(ctx context.Context) ([]*model.OwnerWithStats,
 func (r *queryResolver) AllCustomers(ctx context.Context) ([]*model.CustomerWithStats, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return nil, fmt.Errorf("unauthorized: admin access required")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	rows, err := r.DB.Query(ctx,
@@ -1188,7 +1190,7 @@ func (r *queryResolver) AllCustomers(ctx context.Context) ([]*model.CustomerWith
 func (r *queryResolver) AllOrders(ctx context.Context) ([]*model.OrderWithDetails, error) {
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "admin" {
-		return nil, fmt.Errorf("unauthorized: admin access required")
+		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
 	rows, err := r.DB.Query(ctx,
