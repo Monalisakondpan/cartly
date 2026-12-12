@@ -1,18 +1,24 @@
 package main
 
 import (
-	"log"
+	"context"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/99designs/gqlgen/graphql/playground"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/cors"
 
 	"cartly/backend/graph"
 	"cartly/backend/internal/auth"
 	"cartly/backend/internal/config"
 	"cartly/backend/internal/db"
+	"cartly/backend/internal/health"
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
 	"cartly/backend/internal/requestid"
@@ -23,43 +29,95 @@ import (
 
 const defaultPort = "8080"
 
+// Server timeouts. A client that sends headers or a body very slowly
+// (Slowloris) is cut off instead of holding a connection forever. The write
+// timeout leaves room for the AI audit, whose own budget is 45 seconds.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 30 * time.Second
+	writeTimeout      = 60 * time.Second
+	idleTimeout       = 120 * time.Second
+	// shutdownTimeout is how long in-flight requests get to finish.
+	shutdownTimeout = 30 * time.Second
+)
+
 func main() {
 	logger.Init()
-	zlog.Info().Msg("Cartly backend alive")
+	if err := run(); err != nil {
+		zlog.Fatal().Msg(err.Error())
+	}
+}
 
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		// Refuse to start rather than run with an unsafe configuration.
-		zlog.Fatal().Msg(err.Error())
+		return err
 	}
 	pool := db.Connect(cfg)
 	defer pool.Close()
 
-	resolver := &graph.Resolver{DB: pool, Config: cfg}
-	srv := graph.NewServer(resolver, cfg.IsProduction())
-
+	checker := health.New(pool)
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort
 	}
 
-	// CORS_ORIGINS is a comma-separated list of allowed browser origins.
-	allowedOrigins := map[string]bool{}
-	originList := os.Getenv("CORS_ORIGINS")
-	if originList == "" {
-		originList = "http://localhost:5173"
-	}
-	for _, o := range strings.Split(originList, ",") {
-		allowedOrigins[strings.TrimSpace(o)] = true
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           requestid.Middleware(newRouter(cfg, pool, checker)),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		MaxHeaderBytes:    64 << 10,
 	}
 
+	// Stop on Ctrl+C or on SIGTERM, which Docker and Kubernetes send.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serverErr := make(chan error, 1)
+	go func() {
+		if cfg.IsProduction() {
+			zlog.Info().Msgf("Listening on :%s (production: playground and introspection off)", port)
+		} else {
+			zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
+		}
+		serverErr <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serverErr:
+		return err
+	case <-ctx.Done():
+	}
+
+	// Graceful shutdown: report not-ready so the load balancer stops sending
+	// traffic, stop accepting connections, and let in-flight requests (an
+	// order being placed, say) finish before the database pool closes.
+	zlog.Info().Msg("shutdown signal received, draining requests")
+	checker.StartDraining()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	zlog.Info().Msg("server stopped cleanly")
+	return nil
+}
+
+// newRouter wires every route. It uses its own mux rather than
+// http.DefaultServeMux, which any imported package could add routes to.
+func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) http.Handler {
+	resolver := &graph.Resolver{DB: pool, Config: cfg}
+	srv := graph.NewServer(resolver, cfg.IsProduction())
+
 	corsHandler := cors.New(cors.Options{
-		AllowOriginFunc: func(origin string) bool {
-			if origin == "" {
-				return true
-			}
-			return allowedOrigins[origin]
-		},
+		AllowOriginFunc:  allowOrigins(os.Getenv("CORS_ORIGINS")),
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Content-Type", "Authorization"},
 		AllowCredentials: true,
@@ -69,22 +127,35 @@ func main() {
 
 	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
 	limiter := ratelimit.New(100, 20, ratelimit.WithTrustedProxies(trusted))
+	authn := auth.Middleware(cfg.JWTSecret)
 
+	mux := http.NewServeMux()
 	if !cfg.IsProduction() {
-		http.Handle("/", playground.Handler("GraphQL playground", "/query"))
+		mux.Handle("/", playground.Handler("GraphQL playground", "/query"))
 	}
-	http.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, auth.Middleware(cfg.JWTSecret)(srv)))))
-	http.Handle("/upload", corsHandler.Handler(limiter.Middleware(auth.Middleware(cfg.JWTSecret)(storage.NewUploadHandler(cfg.UploadBaseURL)))))
-	http.Handle("/uploads/", storage.NewFileServer())
-
-	if cfg.IsProduction() {
-		zlog.Info().Msgf("Listening on :%s (production: playground and introspection off)", port)
-	} else {
-		zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
-	}
-	// Every request gets an ID (response header, logs, error responses).
-	log.Fatal(http.ListenAndServe(":"+port, requestid.Middleware(http.DefaultServeMux)))
+	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, authn(srv)))))
+	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL)))))
+	mux.Handle("/uploads/", storage.NewFileServer())
+	mux.HandleFunc("GET /healthz", checker.Live)
+	mux.HandleFunc("GET /readyz", checker.Ready)
+	return mux
 }
+
+// allowOrigins parses CORS_ORIGINS, a comma-separated list of allowed
+// browser origins.
+func allowOrigins(list string) func(string) bool {
+	if list == "" {
+		list = "http://localhost:5173"
+	}
+	allowed := map[string]bool{}
+	for _, o := range strings.Split(list, ",") {
+		allowed[strings.TrimSpace(o)] = true
+	}
+	return func(origin string) bool {
+		return origin == "" || allowed[origin]
+	}
+}
+
 // maxBody rejects request bodies larger than n bytes, so one request cannot
 // make the server read an unbounded amount of data.
 func maxBody(n int64, next http.Handler) http.Handler {
