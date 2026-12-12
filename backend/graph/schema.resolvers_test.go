@@ -8,16 +8,18 @@ import (
 	"cartly/backend/graph/model"
 	"cartly/backend/internal/auth"
 	"cartly/backend/internal/config"
+	"cartly/backend/internal/db"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func setupTestResolver(t *testing.T) *Resolver {
 	t.Helper()
-	cfg := config.Load()
-	dsn := "host=" + cfg.DBHost + " port=" + cfg.DBPort + " user=" + cfg.DBUser +
-		" password=" + cfg.DBPassword + " dbname=" + cfg.DBName + " sslmode=disable"
-	pool, err := pgxpool.New(context.Background(), dsn)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("test configuration is invalid: %v", err)
+	}
+	pool, err := pgxpool.New(context.Background(), db.ConnString(cfg))
 	if err != nil {
 		t.Fatalf("failed to connect to test database: %v", err)
 	}
