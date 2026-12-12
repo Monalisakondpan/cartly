@@ -85,3 +85,29 @@ func TestProduct_CannotUseAnotherStoresCategory(t *testing.T) {
 		t.Errorf("category changed to %s", cat)
 	}
 }
+
+func TestSlugsAreValidatedEverywhere(t *testing.T) {
+	f := newOrderFixture(t, "slugs")
+	mr := &mutationResolver{f.r}
+	owner := contextAsOwner(f.ownerID)
+	bad := "My Mug/2"
+	if _, err := mr.CreateProduct(owner, model.NewProduct{StoreID: f.storeID, Name: "Mug", Slug: bad, Price: 1, StockQuantity: 1}); err == nil {
+		t.Error("product with a bad slug was created")
+	}
+	if _, err := mr.CreateCategory(owner, model.NewCategory{StoreID: f.storeID, Name: "Cups", Slug: bad}); err == nil {
+		t.Error("category with a bad slug was created")
+	}
+	if _, err := mr.CreateCategory(owner, model.NewCategory{StoreID: f.storeID, Name: "  ", Slug: "cups"}); err == nil {
+		t.Error("category with a blank name was created")
+	}
+	if _, err := mr.UpdateStore(owner, model.UpdateStoreInput{Slug: &bad}); err == nil {
+		t.Error("store slug changed to a bad value")
+	}
+	p, err := mr.CreateProduct(owner, model.NewProduct{StoreID: f.storeID, Name: "  Mug  ", Slug: "mug", Price: 1, StockQuantity: 1})
+	if err != nil {
+		t.Fatalf("valid product rejected: %v", err)
+	}
+	if p.Name != "Mug" {
+		t.Errorf("name not trimmed: %q", p.Name)
+	}
+}

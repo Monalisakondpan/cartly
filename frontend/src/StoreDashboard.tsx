@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import ProductManager from './ProductManager'
 import OrderList from './OrderList'
 import AgentAuditPanel from './AgentAuditPanel'
+import { SLUG_HINT, slugInputProps, slugify } from './utils/validation'
 
 const MY_STORE_QUERY = gqlCore`
   query MyStore {
@@ -57,6 +58,7 @@ function StoreDashboard() {
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [description, setDescription] = useState('')
+  const [formError, setFormError] = useState('')
 
   const store = data?.myStore
 
@@ -73,14 +75,24 @@ function StoreDashboard() {
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault()
-    await createStore({ variables: { name, slug, description } })
-    refetch()
+    setFormError('')
+    try {
+      await createStore({ variables: { name, slug, description } })
+      refetch()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not create the store')
+    }
   }
 
   const handleUpdate = async (e: FormEvent) => {
     e.preventDefault()
-    await updateStore({ variables: { name, slug, description } })
-    refetch()
+    setFormError('')
+    try {
+      await updateStore({ variables: { name, slug, description } })
+      refetch()
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not save the store')
+    }
   }
 
   const handleDeleteStore = async () => {
@@ -103,8 +115,12 @@ function StoreDashboard() {
             <br />
             <input
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value)
+                if (!slug || slug === slugify(name)) setSlug(slugify(e.target.value))
+              }}
               required
+              maxLength={255}
               style={{ width: '100%' }}
             />
           </div>
@@ -113,10 +129,12 @@ function StoreDashboard() {
             <br />
             <input
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
               required
+              {...slugInputProps}
               style={{ width: '100%' }}
             />
+            <small style={{ color: 'var(--color-muted)' }}>{SLUG_HINT}</small>
           </div>
           <div style={{ marginBottom: '16px' }}>
             <label>Description:</label>
@@ -127,6 +145,7 @@ function StoreDashboard() {
               style={{ width: '100%' }}
             />
           </div>
+          {formError && <p role="alert" style={{ color: 'var(--color-error)' }}>{formError}</p>}
           <button type="submit">Create Store</button>
         </form>
       </div>
@@ -170,9 +189,12 @@ function StoreDashboard() {
             <br />
             <input
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
+              required
+              {...slugInputProps}
               style={{ width: '100%' }}
             />
+            <small style={{ color: 'var(--color-muted)' }}>{SLUG_HINT}</small>
           </div>
           <div style={{ marginBottom: '16px' }}>
             <label>Description:</label>
@@ -183,6 +205,7 @@ function StoreDashboard() {
               style={{ width: '100%' }}
             />
           </div>
+          {formError && <p role="alert" style={{ color: 'var(--color-error)' }}>{formError}</p>}
           <button type="submit">Save Changes</button>
         </form>
 

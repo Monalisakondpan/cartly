@@ -1,8 +1,10 @@
 package graph
 
 import (
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"cartly/backend/graph/model"
 	"cartly/backend/internal/apperr"
@@ -121,6 +123,35 @@ func validPrice(f float64) (money.Cents, error) {
 func validStock(n int32) error {
 	if n < 0 || n > MaxStock {
 		return apperr.New(apperr.BadInput, "stock quantity must be between 0 and %d", MaxStock)
+	}
+	return nil
+}
+
+// MaxSlugLength keeps slugs short enough for readable URLs.
+const MaxSlugLength = 100
+
+var slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// validSlug checks a URL slug: lowercase letters, digits and single hyphens,
+// e.g. "summer-sale-2026". Spaces, slashes, "?" or "#" would break the
+// /store/<slug> links, and an empty slug would make the page unreachable.
+func validSlug(s string) error {
+	if len(s) == 0 || len(s) > MaxSlugLength || !slugPattern.MatchString(s) {
+		return apperr.New(apperr.BadInput,
+			"slug must be 1-%d characters of lowercase letters, numbers and single hyphens, e.g. summer-sale", MaxSlugLength)
+	}
+	return nil
+}
+
+// validName trims a display name in place and checks it is not blank and
+// not longer than max characters (counted as characters, not bytes).
+func validName(field string, s *string, max int) error {
+	*s = strings.TrimSpace(*s)
+	if *s == "" {
+		return apperr.New(apperr.BadInput, "%s is required", field)
+	}
+	if utf8.RuneCountInString(*s) > max {
+		return apperr.New(apperr.BadInput, "%s must be %d characters or fewer", field, max)
 	}
 	return nil
 }

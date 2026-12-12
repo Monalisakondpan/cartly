@@ -89,3 +89,36 @@ func deref(p *int32) any {
 	}
 	return *p
 }
+
+func TestValidSlug(t *testing.T) {
+	for _, ok := range []string{"a", "mug", "summer-sale-2026", "x1-y2"} {
+		if err := validSlug(ok); err != nil {
+			t.Errorf("%q rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "My Store", "UPPER", "a/b", "a?b", "a#b", "-lead", "trail-", "dou--ble",
+		"..", "café", "a_b", strings.Repeat("a", MaxSlugLength+1), "<script>"} {
+		if err := validSlug(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestValidName(t *testing.T) {
+	s := "  Mug  "
+	if err := validName("product name", &s, 10); err != nil || s != "Mug" {
+		t.Errorf("got %q, %v; want trimmed Mug", s, err)
+	}
+	blank := "   "
+	if err := validName("product name", &blank, 10); err == nil {
+		t.Error("blank name accepted")
+	}
+	long := strings.Repeat("é", 11) // 11 characters, 22 bytes
+	if err := validName("product name", &long, 10); err == nil {
+		t.Error("11-character name accepted")
+	}
+	ten := strings.Repeat("é", 10)
+	if err := validName("product name", &ten, 10); err != nil {
+		t.Errorf("10 multi-byte characters rejected: %v", err)
+	}
+}

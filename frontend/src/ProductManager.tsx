@@ -5,6 +5,7 @@ import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
 
 import { priceError, stockError } from './cartUtils'
+import { slugInputProps, slugify } from './utils/validation'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
@@ -144,6 +145,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [categoryId, setCategoryId] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategorySlug, setNewCategorySlug] = useState('')
+  const [categoryError, setCategoryError] = useState('')
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -300,12 +302,17 @@ function ProductManager({ storeId }: ProductManagerProps) {
 
   const handleCreateCategory = async (e: FormEvent) => {
     e.preventDefault()
-    await createCategory({
-      variables: { storeId, name: newCategoryName, slug: newCategorySlug },
-    })
-    setNewCategoryName('')
-    setNewCategorySlug('')
-    refetchCategories()
+    setCategoryError('')
+    try {
+      await createCategory({
+        variables: { storeId, name: newCategoryName, slug: newCategorySlug },
+      })
+      setNewCategoryName('')
+      setNewCategorySlug('')
+      refetchCategories()
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not add the category')
+    }
   }
 
   return (
@@ -321,7 +328,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
             <br />
             <input
               value={newCategoryName}
-              onChange={(e) => setNewCategoryName(e.target.value)}
+              onChange={(e) => {
+                setNewCategoryName(e.target.value)
+                if (!newCategorySlug || newCategorySlug === slugify(newCategoryName)) setNewCategorySlug(slugify(e.target.value))
+              }}
               required
               maxLength={255}
             />
@@ -331,13 +341,14 @@ function ProductManager({ storeId }: ProductManagerProps) {
             <br />
             <input
               value={newCategorySlug}
-              onChange={(e) => setNewCategorySlug(e.target.value)}
+              onChange={(e) => setNewCategorySlug(e.target.value.toLowerCase())}
               required
-              maxLength={255}
+              {...slugInputProps}
             />
           </div>
           <button type="submit">Add Category</button>
         </form>
+        {categoryError && <p role="alert" style={{ color: 'var(--color-error)' }}>{categoryError}</p>}
         <div style={{ marginTop: '12px' }}>
           {categories.map((cat) => (
             <span key={cat.id} className="tag" style={{ marginRight: '8px' }}>
@@ -391,7 +402,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               <br />
               <input
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  if (!slug || slug === slugify(name)) setSlug(slugify(e.target.value))
+                }}
                 required
                 maxLength={255}
                 style={{ width: '100%' }}
@@ -402,9 +416,9 @@ function ProductManager({ storeId }: ProductManagerProps) {
               <br />
               <input
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => setSlug(e.target.value.toLowerCase())}
                 required
-                maxLength={255}
+                {...slugInputProps}
                 style={{ width: '100%' }}
               />
             </div>

@@ -35,14 +35,14 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
 	}
 
-	if len(input.Name) > 255 {
-		return nil, apperr.New(apperr.BadInput, "product name must be 255 characters or fewer")
+	if err := validName("product name", &input.Name, 255); err != nil {
+		return nil, err
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
 		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
-	if len(input.Slug) > 255 {
-		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
+	if err := validSlug(input.Slug); err != nil {
+		return nil, err
 	}
 	price, err := validPrice(input.Price)
 	if err != nil {
@@ -137,14 +137,14 @@ func (r *mutationResolver) CreateStore(ctx context.Context, input model.NewStore
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-	if len(input.Name) > 255 {
-		return nil, apperr.New(apperr.BadInput, "store name must be 255 characters or fewer")
+	if err := validName("store name", &input.Name, 255); err != nil {
+		return nil, err
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
 		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
-	if len(input.Slug) > 255 {
-		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
+	if err := validSlug(input.Slug); err != nil {
+		return nil, err
 	}
 
 	var store model.Store
@@ -166,14 +166,18 @@ func (r *mutationResolver) UpdateStore(ctx context.Context, input model.UpdateSt
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-	if input.Name != nil && len(*input.Name) > 255 {
-		return nil, apperr.New(apperr.BadInput, "store name must be 255 characters or fewer")
+	if input.Name != nil {
+		if err := validName("store name", input.Name, 255); err != nil {
+			return nil, err
+		}
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
 		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
-	if input.Slug != nil && len(*input.Slug) > 255 {
-		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
+	if input.Slug != nil {
+		if err := validSlug(*input.Slug); err != nil {
+			return nil, err
+		}
 	}
 
 	var store model.Store
@@ -198,14 +202,18 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-	if input.Name != nil && len(*input.Name) > 255 {
-		return nil, apperr.New(apperr.BadInput, "product name must be 255 characters or fewer")
+	if input.Name != nil {
+		if err := validName("product name", input.Name, 255); err != nil {
+			return nil, err
+		}
 	}
 	if input.Description != nil && len(*input.Description) > 1000 {
 		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
-	if input.Slug != nil && len(*input.Slug) > 255 {
-		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
+	if input.Slug != nil {
+		if err := validSlug(*input.Slug); err != nil {
+			return nil, err
+		}
 	}
 	var newPrice *string
 	if input.Price != nil {
@@ -279,6 +287,12 @@ func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCa
 	err := r.DB.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, input.StoreID).Scan(&storeOwner)
 	if err != nil || storeOwner != user.UserID {
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
+	}
+	if err := validName("category name", &input.Name, 100); err != nil {
+		return nil, err
+	}
+	if err := validSlug(input.Slug); err != nil {
+		return nil, err
 	}
 
 	var category model.Category

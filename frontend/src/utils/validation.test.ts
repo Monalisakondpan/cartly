@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { validatePassword } from './validation'
+import { validatePassword, slugify, slugInputProps } from './validation'
 
 describe('validatePassword', () => {
   it('rejects passwords shorter than 8 characters', () => {
@@ -33,5 +33,18 @@ describe('validatePassword', () => {
 
   it('checks requirements in order - length checked before character types', () => {
     expect(validatePassword('a')).toBe('Password must be at least 8 characters.')
+  })
+})
+describe('slugify', () => {
+  it('turns names into valid slugs', () => {
+    expect(slugify('Summer Sale!')).toBe('summer-sale')
+    expect(slugify('  Café / Tea & Co  ')).toBe('cafe-tea-co')
+    expect(slugify('###')).toBe('')
+    expect(slugify('a'.repeat(150))).toHaveLength(100)
+  })
+  it('matches the slug pattern', () => {
+    const re = new RegExp(`^(?:${slugInputProps.pattern})$`)
+    for (const n of ['Summer Sale', 'Mugs & Cups 2026', 'Ünïcödé']) expect(re.test(slugify(n))).toBe(true)
+    for (const bad of ['My Store', 'a/b', '-a', 'a--b', 'UP']) expect(re.test(bad)).toBe(false)
   })
 })
