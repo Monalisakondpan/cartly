@@ -137,12 +137,19 @@ export default function ProductFormScreen() {
         type: 'image/jpeg',
       } as any)
 
+      // The backend only accepts uploads from a logged-in store owner. Content-Type
+      // is left unset so fetch adds the multipart boundary itself.
+      const token = await AsyncStorage.getItem('token')
       const response = await fetch(UPLOAD_URL, {
         method: 'POST',
         body: formData,
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       })
-      const json = await response.json()
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok || !json.url) {
+        Alert.alert('Upload failed', json.error ?? 'Could not upload image.')
+        return
+      }
       setImageUrl(json.url)
     } catch (err) {
       Alert.alert('Upload failed', 'Could not upload image.')

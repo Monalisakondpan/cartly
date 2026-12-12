@@ -3,6 +3,7 @@ import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORES_QUERY = gql`
   query Stores {
@@ -21,9 +22,8 @@ function ExploreStores() {
   const isCustomerLoggedIn = !!localStorage.getItem('customerToken')
   const isOwnerLoggedIn = !!localStorage.getItem('token')
 
-  const handleCustomerLogout = () => {
-    localStorage.removeItem('customerToken')
-    localStorage.removeItem('customerRefreshToken')
+  const handleCustomerLogout = async () => {
+    await logoutSession(CUSTOMER_SESSION)
     navigate('/explore')
   }
 

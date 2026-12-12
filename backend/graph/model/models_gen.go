@@ -188,6 +188,8 @@ type Query struct {
 
 type RefreshPayload struct {
 	Token string `json:"token"`
+	// A new refresh token. The one sent in is revoked and can't be used again.
+	RefreshToken string `json:"refreshToken"`
 }
 
 type RegisterCustomerInput struct {

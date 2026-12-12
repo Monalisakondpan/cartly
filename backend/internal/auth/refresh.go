@@ -4,11 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// RefreshTokenTTL is how long a refresh token stays valid if it is not used.
+const RefreshTokenTTL = 30 * 24 * time.Hour
+
+var (
+	ErrInvalidRefreshToken = errors.New("invalid or expired session, please log in again")
+	// ErrRefreshTokenReuse means an already-used token came back. That only
+	// happens if a token was copied, so every session of that user is ended.
+	ErrRefreshTokenReuse = errors.New("session was revoked for your security, please log in again")
 )
 
 type DBTX interface {
@@ -16,50 +26,100 @@ type DBTX interface {
 	QueryRow(ctx context.Context, sql string, args ...interface{}) pgx.Row
 }
 
+// TxBeginner is satisfied by *pgxpool.Pool and lets rotation run atomically.
+type TxBeginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Only a SHA-256 hash of each token is stored, so a database leak does not
+// hand out working sessions.
 func hashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
 func StoreRefreshToken(ctx context.Context, db DBTX, rawToken, subjectID, role string) error {
-	hashed := hashToken(rawToken)
-	expiresAt := time.Now().Add(30 * 24 * time.Hour)
-
 	_, err := db.Exec(ctx,
 		`INSERT INTO refresh_tokens (token_hash, subject_id, role, expires_at)
 		 VALUES ($1, $2, $3, $4)`,
-		hashed, subjectID, role, expiresAt,
+		hashToken(rawToken), subjectID, role, time.Now().Add(RefreshTokenTTL),
 	)
 	return err
 }
 
-func ValidateRefreshToken(ctx context.Context, db DBTX, rawToken string) (subjectID string, role string, err error) {
-	hashed := hashToken(rawToken)
+// RotateRefreshToken exchanges a refresh token for a new one. The old token
+// is revoked in the same transaction, so each token works exactly once.
+//
+// If a token that was already rotated or revoked is presented again, someone
+// is replaying a copy: all of that user's sessions are revoked (reuse
+// detection), which also logs out whoever stole the token.
+func RotateRefreshToken(ctx context.Context, db TxBeginner, rawToken string) (subjectID, role, newToken string, err error) {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return "", "", "", err
+	}
+	defer tx.Rollback(ctx)
 
 	var expiresAt time.Time
 	var revoked bool
-
-	err = db.QueryRow(ctx,
-		`SELECT subject_id, role, expires_at, revoked FROM refresh_tokens WHERE token_hash = $1`,
-		hashed,
+	err = tx.QueryRow(ctx,
+		`SELECT subject_id, role, expires_at, revoked FROM refresh_tokens
+		 WHERE token_hash = $1 FOR UPDATE`,
+		hashToken(rawToken),
 	).Scan(&subjectID, &role, &expiresAt, &revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", ErrInvalidRefreshToken
+	}
 	if err != nil {
-		return "", "", fmt.Errorf("invalid refresh token")
+		return "", "", "", err
 	}
 
 	if revoked {
-		return "", "", fmt.Errorf("refresh token has been revoked")
+		if err := RevokeAllRefreshTokens(ctx, tx, subjectID, role); err != nil {
+			return "", "", "", err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return "", "", "", err
+		}
+		return subjectID, role, "", ErrRefreshTokenReuse
 	}
-
 	if time.Now().After(expiresAt) {
-		return "", "", fmt.Errorf("refresh token has expired")
+		return "", "", "", ErrInvalidRefreshToken
 	}
 
-	return subjectID, role, nil
+	if _, err := tx.Exec(ctx,
+		`UPDATE refresh_tokens SET revoked = true WHERE token_hash = $1`, hashToken(rawToken)); err != nil {
+		return "", "", "", err
+	}
+	newToken, err = GenerateRefreshToken()
+	if err != nil {
+		return "", "", "", err
+	}
+	if err := StoreRefreshToken(ctx, tx, newToken, subjectID, role); err != nil {
+		return "", "", "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", "", "", err
+	}
+	return subjectID, role, newToken, nil
 }
 
+// RevokeRefreshToken ends one session (logout on this device). The row is
+// deleted rather than marked revoked: revoked rows are kept only for rotated
+// tokens, where seeing one again means theft. A retry after a normal logout
+// must not be mistaken for that and end the user's other sessions.
 func RevokeRefreshToken(ctx context.Context, db DBTX, rawToken string) error {
-	hashed := hashToken(rawToken)
-	_, err := db.Exec(ctx, `UPDATE refresh_tokens SET revoked = true WHERE token_hash = $1`, hashed)
+	_, err := db.Exec(ctx, `DELETE FROM refresh_tokens WHERE token_hash = $1`, hashToken(rawToken))
+	return err
+}
+
+// RevokeAllRefreshTokens ends every session of one account. IDs are only
+// unique per account type (owner 5 and customer 5 are different people), so
+// the role is part of the match.
+func RevokeAllRefreshTokens(ctx context.Context, db DBTX, subjectID, role string) error {
+	_, err := db.Exec(ctx,
+		`UPDATE refresh_tokens SET revoked = true
+		 WHERE subject_id = $1 AND role = $2 AND revoked = false`,
+		subjectID, role)
 	return err
 }

@@ -237,10 +237,16 @@ extend type Mutation {
 
 type RefreshPayload {
   token: String!
+  "A new refresh token. The one sent in is revoked and can't be used again."
+  refreshToken: String!
 }
 
 extend type Mutation {
   refreshToken(refreshToken: String!): RefreshPayload!
+  "Ends the session that owns this refresh token. Always returns true."
+  logout(refreshToken: String!): Boolean!
+  "Ends every session of the logged-in account, on all devices."
+  logoutAllDevices: Boolean!
 }
 
 extend type Query {

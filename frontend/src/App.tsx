@@ -18,6 +18,7 @@ import ExploreStores from './ExploreStores'
 import ForgotPassword from './ForgotPassword'
 import ResetPassword from './ResetPassword'
 import SessionIndicator from './SessionIndicator'
+import { ADMIN_SESSION, OWNER_SESSION, logoutSession } from './session'
 
 function App() {
   const [token, setToken] = useState<string | null>(
@@ -33,8 +34,9 @@ function App() {
     client.clearStore()
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('token')
+  const handleLogout = async () => {
+    // Revoke the refresh token on the server, not just in this browser.
+    await logoutSession(OWNER_SESSION)
     setToken(null)
     client.clearStore()
   }
@@ -45,8 +47,8 @@ function App() {
     client.clearStore()
   }
 
-  const handleAdminLogout = () => {
-    localStorage.removeItem('adminToken')
+  const handleAdminLogout = async () => {
+    await logoutSession(ADMIN_SESSION)
     setAdminToken(null)
     client.clearStore()
   }

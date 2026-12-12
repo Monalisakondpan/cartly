@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import { CUSTOMER_SESSION, logoutSession } from './session'
 
 type CartItem = {
   id: string
@@ -44,9 +45,8 @@ function Cart() {
     updateCart(newItems)
   }
 
-  const handleCustomerLogout = () => {
-    localStorage.removeItem('customerToken')
-    localStorage.removeItem('customerRefreshToken')
+  const handleCustomerLogout = async () => {
+    await logoutSession(CUSTOMER_SESSION)
     navigate('/explore')
   }
 
