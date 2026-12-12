@@ -10,6 +10,7 @@ import (
 
 	"cartly/backend/graph/model"
 	"cartly/backend/internal/ai"
+	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
 
 	"github.com/jackc/pgx/v5"
@@ -59,11 +60,11 @@ func scanProposal(row rowScanner) (*model.AgentProposal, error) {
 func (r *Resolver) ownerStore(ctx context.Context) (user *auth.UserContext, storeID, storeName string, err error) {
 	user = auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "owner" {
-		return nil, "", "", fmt.Errorf("unauthorized: must be logged in as an owner")
+		return nil, "", "", apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 	err = r.DB.QueryRow(ctx, `SELECT id, name FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID, &storeName)
 	if err != nil {
-		return nil, "", "", fmt.Errorf("you need to create a store first")
+		return nil, "", "", apperr.New(apperr.Conflict, "you need to create a store first")
 	}
 	return user, storeID, storeName, nil
 }
@@ -82,7 +83,7 @@ func (r *Resolver) runStoreAudit(ctx context.Context) ([]*model.AgentProposal, e
 		return nil, err
 	}
 	if r.Config.GroqAPIKey == "" {
-		return nil, fmt.Errorf("AI agent is not configured on this server")
+		return nil, apperr.New(apperr.Unavailable, "AI agent is not configured on this server")
 	}
 
 	runID := newRunID()
@@ -116,7 +117,7 @@ func (r *Resolver) runStoreAudit(ctx context.Context) ([]*model.AgentProposal, e
 			ev = ev.Int("attempts", result.Attempts).Dur("latency", result.Latency)
 		}
 		ev.Msg("agent run failed")
-		return nil, fmt.Errorf("the AI agent could not complete the audit, please try again later")
+		return nil, apperr.New(apperr.Unavailable, "the AI agent could not complete the audit, please try again later")
 	}
 	for _, rej := range result.Rejected {
 		logger.Warn().
@@ -190,7 +191,7 @@ func (r *Resolver) listProposals(ctx context.Context, status *string) ([]*model.
 		switch *status {
 		case ProposalPending, ProposalApproved, ProposalRejected:
 		default:
-			return nil, fmt.Errorf("status must be PENDING, APPROVED or REJECTED")
+			return nil, apperr.New(apperr.BadInput, "status must be PENDING, APPROVED or REJECTED")
 		}
 		query += ` AND ap.status = $2`
 		args = append(args, *status)
@@ -237,10 +238,10 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 		proposalID, storeID,
 	).Scan(&productID, &actionType, &status, &payload)
 	if err != nil {
-		return nil, fmt.Errorf("proposal not found or unauthorized")
+		return nil, apperr.New(apperr.NotFound, "proposal not found or unauthorized")
 	}
 	if status != ProposalPending {
-		return nil, fmt.Errorf("proposal has already been %s", map[string]string{
+		return nil, apperr.New(apperr.Conflict, "proposal has already been %s", map[string]string{
 			ProposalApproved: "approved", ProposalRejected: "rejected"}[status])
 	}
 
@@ -248,11 +249,11 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 	if approve {
 		newStatus = ProposalApproved
 		if productID == nil {
-			return nil, fmt.Errorf("the product for this proposal no longer exists")
+			return nil, apperr.New(apperr.NotFound, "the product for this proposal no longer exists")
 		}
 		change, err := ai.DecodeChange(actionType, payload)
 		if err != nil {
-			return nil, fmt.Errorf("proposal payload is invalid: %w", err)
+			return nil, apperr.New(apperr.BadInput, "proposal payload is invalid: %v", err)
 		}
 		var res interface{ RowsAffected() int64 }
 		switch {
@@ -270,7 +271,7 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 			return nil, err
 		}
 		if res == nil || res.RowsAffected() == 0 {
-			return nil, fmt.Errorf("the product for this proposal no longer exists")
+			return nil, apperr.New(apperr.NotFound, "the product for this proposal no longer exists")
 		}
 	}
 

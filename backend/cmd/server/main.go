@@ -15,6 +15,7 @@ import (
 	"cartly/backend/internal/db"
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
+	"cartly/backend/internal/requestid"
 	"cartly/backend/internal/storage"
 
 	zlog "github.com/rs/zerolog/log"
@@ -62,6 +63,8 @@ func main() {
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Content-Type", "Authorization"},
 		AllowCredentials: true,
+		// Lets the web app read the ID to show in error reports.
+		ExposedHeaders: []string{requestid.Header},
 	})
 
 	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
@@ -79,7 +82,8 @@ func main() {
 	} else {
 		zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
 	}
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	// Every request gets an ID (response header, logs, error responses).
+	log.Fatal(http.ListenAndServe(":"+port, requestid.Middleware(http.DefaultServeMux)))
 }
 // maxBody rejects request bodies larger than n bytes, so one request cannot
 // make the server read an unbounded amount of data.

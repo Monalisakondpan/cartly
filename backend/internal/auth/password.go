@@ -1,10 +1,11 @@
 package auth
 
 import (
-	"errors"
 	"unicode"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"cartly/backend/internal/apperr"
 )
 
 const (
@@ -19,10 +20,10 @@ const (
 // must not rely on the browser.
 func ValidatePassword(password string) error {
 	if len(password) < MinPasswordLength {
-		return errors.New("password must be at least 8 characters")
+		return apperr.New(apperr.BadInput, "password must be at least 8 characters")
 	}
 	if len(password) > MaxPasswordBytes {
-		return errors.New("password must be 72 characters or fewer")
+		return apperr.New(apperr.BadInput, "password must be 72 characters or fewer")
 	}
 	var upper, lower, digit, special bool
 	for _, c := range password {
@@ -39,13 +40,13 @@ func ValidatePassword(password string) error {
 	}
 	switch {
 	case !upper:
-		return errors.New("password must contain an uppercase letter")
+		return apperr.New(apperr.BadInput, "password must contain an uppercase letter")
 	case !lower:
-		return errors.New("password must contain a lowercase letter")
+		return apperr.New(apperr.BadInput, "password must contain a lowercase letter")
 	case !digit:
-		return errors.New("password must contain a number")
+		return apperr.New(apperr.BadInput, "password must contain a number")
 	case !special:
-		return errors.New("password must contain a special character")
+		return apperr.New(apperr.BadInput, "password must contain a special character")
 	}
 	return nil
 }
