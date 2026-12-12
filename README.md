@@ -84,7 +84,7 @@ An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog 
 5. **Tracing:** each run logs structured JSON (zerolog) with a run ID, attempts, latency, and counts of accepted, blocked and already-pending proposals. Each blocked proposal is logged with the reason.
 
 **Admin dashboard**
-Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Cascading delete for stores (removes all associated products, categories, and orders).
+Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store removes everything that belongs to it in one transaction: its products, categories and orders (with their items), and the seller's account itself. Customer accounts are kept.
 
 ## Security
 - Parameterized SQL throughout — no string-concatenated queries
@@ -220,6 +220,8 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Single-currency** — no multi-currency support.
 - **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
 - **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis.
+- **No customer order history yet** — customers get a confirmation after checkout (and by email), but there is no "my orders" page for them; sellers see all orders for their store.
+- **No email verification** — accounts are active as soon as they are created.
 
 ## Why This Project
 Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
