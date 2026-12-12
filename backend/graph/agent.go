@@ -92,7 +92,7 @@ func (r *Resolver) runStoreAudit(ctx context.Context) ([]*model.AgentProposal, e
 
 	rows, err := r.DB.Query(ctx,
 		`SELECT id, name, COALESCE(description, ''), price, stock_quantity
-		 FROM products WHERE store_id = $1 ORDER BY id LIMIT $2`, storeID, maxAuditProducts)
+		 FROM products WHERE store_id = $1 AND archived_at IS NULL ORDER BY id LIMIT $2`, storeID, maxAuditProducts)
 	if err != nil {
 		return nil, err
 	}
@@ -259,17 +259,17 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 		var res interface{ RowsAffected() int64 }
 		switch {
 		case change.AddStock != nil:
-			res, err = tx.Exec(ctx, `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3`,
+			res, err = tx.Exec(ctx, `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3 AND archived_at IS NULL`,
 				*change.AddStock, *productID, storeID)
 		case change.Description != nil:
-			res, err = tx.Exec(ctx, `UPDATE products SET description = $1 WHERE id = $2 AND store_id = $3`,
+			res, err = tx.Exec(ctx, `UPDATE products SET description = $1 WHERE id = $2 AND store_id = $3 AND archived_at IS NULL`,
 				*change.Description, *productID, storeID)
 		case change.Price != nil:
 			price, perr := money.FromFloat(*change.Price)
 			if perr != nil || price == 0 {
 				return nil, apperr.New(apperr.BadInput, "proposal has an invalid price")
 			}
-			res, err = tx.Exec(ctx, `UPDATE products SET price = $1 WHERE id = $2 AND store_id = $3`,
+			res, err = tx.Exec(ctx, `UPDATE products SET price = $1 WHERE id = $2 AND store_id = $3 AND archived_at IS NULL`,
 				price.String(), *productID, storeID)
 		}
 		if err != nil {

@@ -234,6 +234,7 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 		 WHERE p.store_id = s.id
 		   AND p.id = $9
 		   AND s.user_id = $10
+		   AND p.archived_at IS NULL
 		 RETURNING p.id, p.store_id, p.category_id, p.name, p.slug, p.description, p.price, p.stock_quantity, p.image_url, p.weight_grams`,
 		input.Name, input.CategoryID, input.Slug, input.Description, newPrice, input.StockQuantity, input.ImageURL, input.WeightGrams, id, user.UserID,
 	).Scan(&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams)
@@ -252,23 +253,7 @@ func (r *mutationResolver) DeleteProduct(ctx context.Context, id string) (bool, 
 		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
-	result, err := r.DB.Exec(ctx,
-		`DELETE FROM products
-		 USING stores
-		 WHERE products.store_id = stores.id
-		   AND products.id = $1
-		   AND stores.user_id = $2`,
-		id, user.UserID,
-	)
-	if err != nil {
-		return false, err
-	}
-
-	if result.RowsAffected() == 0 {
-		return false, apperr.New(apperr.NotFound, "product not found or unauthorized")
-	}
-
-	return true, nil
+	return r.removeProduct(ctx, user.UserID, id)
 }
 
 // CreateCategory is the resolver for the createCategory field.
@@ -426,14 +411,14 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		var priceText string
 		err := tx.QueryRow(ctx,
 			`UPDATE products SET stock_quantity = stock_quantity - $1
-			 WHERE id = $2 AND store_id = $3 AND stock_quantity >= $1
+			 WHERE id = $2 AND store_id = $3 AND stock_quantity >= $1 AND archived_at IS NULL
 			 RETURNING price::text`,
 			item.Quantity, item.ProductID, input.StoreID,
 		).Scan(&priceText)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var stock int32
 			err := tx.QueryRow(ctx,
-				`SELECT stock_quantity FROM products WHERE id = $1 AND store_id = $2`,
+				`SELECT stock_quantity FROM products WHERE id = $1 AND store_id = $2 AND archived_at IS NULL`,
 				item.ProductID, input.StoreID,
 			).Scan(&stock)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -865,7 +850,7 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 	}
 
 	query := `SELECT id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams
-	          FROM products WHERE store_id = $1`
+	          FROM products WHERE store_id = $1 AND archived_at IS NULL`
 	args := []interface{}{storeID}
 	argPos := 2
 
@@ -967,7 +952,7 @@ func (r *queryResolver) ProductBySlug(ctx context.Context, storeID string, slug 
 	var p model.Product
 	err := r.DB.QueryRow(ctx,
 		`SELECT id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams
-		 FROM products WHERE store_id = $1 AND slug = $2`,
+		 FROM products WHERE store_id = $1 AND slug = $2 AND archived_at IS NULL`,
 		storeID, slug,
 	).Scan(&p.ID, &p.StoreID, &p.CategoryID, &p.Name, &p.Slug, &p.Description, &p.Price, &p.StockQuantity, &p.ImageURL, &p.WeightGrams)
 	if err != nil {
@@ -1027,7 +1012,7 @@ func (r *queryResolver) AllStores(ctx context.Context) ([]*model.StoreWithOwner,
 	rows, err := r.DB.Query(ctx,
 		`SELECT s.id, s.name, s.slug, u.email,
 		        COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''),
-		        (SELECT COUNT(*) FROM products WHERE store_id = s.id),
+		        (SELECT COUNT(*) FROM products WHERE store_id = s.id AND archived_at IS NULL),
 		        (SELECT COUNT(*) FROM orders WHERE store_id = s.id)
 		 FROM stores s
 		 JOIN users u ON s.user_id = u.id
