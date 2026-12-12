@@ -38,8 +38,10 @@ func loadOrderItems(ctx context.Context, q querier, orders []*model.Order) error
 	}
 
 	rows, err := q.Query(ctx,
-		`SELECT order_id, id, product_id, quantity, price_at_purchase
-		 FROM order_items WHERE order_id = ANY($1) ORDER BY order_id, id`, ids)
+		`SELECT oi.order_id, oi.id, oi.product_id, p.name, oi.quantity, oi.price_at_purchase
+		 FROM order_items oi
+		 LEFT JOIN products p ON p.id = oi.product_id
+		 WHERE oi.order_id = ANY($1) ORDER BY oi.order_id, oi.id`, ids)
 	if err != nil {
 		return err
 	}
@@ -47,7 +49,7 @@ func loadOrderItems(ctx context.Context, q querier, orders []*model.Order) error
 	for rows.Next() {
 		var orderID string
 		var oi model.OrderItem
-		if err := rows.Scan(&orderID, &oi.ID, &oi.ProductID, &oi.Quantity, &oi.PriceAtPurchase); err != nil {
+		if err := rows.Scan(&orderID, &oi.ID, &oi.ProductID, &oi.ProductName, &oi.Quantity, &oi.PriceAtPurchase); err != nil {
 			return err
 		}
 		if o := byID[orderID]; o != nil {

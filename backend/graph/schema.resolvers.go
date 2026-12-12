@@ -10,14 +10,15 @@ import (
 	"cartly/backend/internal/ai"
 	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
-	"cartly/backend/internal/session"
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/money"
+	"cartly/backend/internal/session"
 	"cartly/backend/internal/shipping"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"time"
 
 	pgx "github.com/jackc/pgx/v5"
 	zlog "github.com/rs/zerolog/log"
@@ -1041,6 +1042,53 @@ func (r *queryResolver) ProductBySlug(ctx context.Context, storeID string, slug 
 	suggested := shipping.SuggestPackage(p.WeightGrams)
 	p.SuggestedPackage = &suggested
 	return &p, nil
+}
+
+// CustomerOrders is the resolver for the customerOrders field.
+func (r *queryResolver) CustomerOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error) {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil || user.Role != "customer" {
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
+	}
+	l, o, err := pageArgs(limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.DB.Query(ctx,
+		`SELECT o.id, o.store_id, s.name, o.created_at, o.customer_id, o.status, o.total
+		 FROM orders o
+		 JOIN stores s ON s.id = o.store_id
+		 WHERE o.customer_id = $1
+		 ORDER BY o.created_at DESC, o.id DESC
+		 LIMIT $2 OFFSET $3`,
+		user.UserID, l, o,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	orders := []*model.Order{}
+	for rows.Next() {
+		var ord model.Order
+		var storeName string
+		var created time.Time
+		if err := rows.Scan(&ord.ID, &ord.StoreID, &storeName, &created, &ord.CustomerID, &ord.Status, &ord.Total); err != nil {
+			return nil, err
+		}
+		createdAt := created.UTC().Format(time.RFC3339)
+		ord.StoreName, ord.CreatedAt = &storeName, &createdAt
+		orders = append(orders, &ord)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+
+	if err := loadOrderItems(ctx, r.DB, orders); err != nil {
+		return nil, err
+	}
+	return orders, nil
 }
 
 // MyOrders is the resolver for the myOrders field.

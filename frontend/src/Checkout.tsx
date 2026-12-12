@@ -160,9 +160,14 @@ function Checkout() {
           <p>Order #{orderResult.id}</p>
           <p>Total: ${Number(orderResult.total).toFixed(2)}</p>
           <p>Status: {orderResult.status}</p>
-          <Link to={`/store/${slug}`}>
-            <button>Back to Store</button>
-          </Link>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+            <Link to={`/store/${slug}`}>
+              <button>Back to Store</button>
+            </Link>
+            <Link to="/my-orders">
+              <button className="secondary">View My Orders</button>
+            </Link>
+          </div>
         </div>
       </div>
     )

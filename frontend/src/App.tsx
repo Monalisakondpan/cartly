@@ -19,6 +19,7 @@ import ForgotPassword from './ForgotPassword'
 import ResetPassword from './ResetPassword'
 import SessionIndicator from './SessionIndicator'
 import { ADMIN_SESSION, OWNER_SESSION, logoutSession } from './session'
+import CustomerOrders from './CustomerOrders'
 
 function App() {
   const [token, setToken] = useState<string | null>(
@@ -62,6 +63,7 @@ function App() {
         <Route path="/store/:slug/product/:productSlug" element={<ProductDetail />} />
         <Route path="/store/:slug/cart" element={<Cart />} />
         <Route path="/store/:slug/checkout" element={<Checkout />} />
+        <Route path="/my-orders" element={<CustomerOrders />} />
         <Route
           path="/login"
           element={<Login onLoginSuccess={handleLoginSuccess} />}

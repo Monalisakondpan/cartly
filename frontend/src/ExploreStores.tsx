@@ -48,6 +48,11 @@ function ExploreStores() {
           <BackButton to="/" label="Home" />
           {isOwnerLoggedIn && !isCustomerLoggedIn && <BackButton to="/dashboard" label="Back to Dashboard" />}
           {isCustomerLoggedIn && (
+            <Link to="/my-orders">
+              <button className="secondary">My Orders</button>
+            </Link>
+          )}
+          {isCustomerLoggedIn && (
             <button className="secondary" onClick={handleCustomerLogout}>
               Logout
             </button>

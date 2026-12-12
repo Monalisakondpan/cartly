@@ -153,16 +153,26 @@ input OrderItemInput {
 type OrderItem {
   id: ID!
   productId: ID!
+  "The product's name, kept even after the product is archived."
+  productName: String
   quantity: Int!
   priceAtPurchase: Float!
 }
 type Order {
   id: ID!
   storeId: ID!
+  "Filled in for customerOrders."
+  storeName: String
+  "Filled in for customerOrders (RFC 3339)."
+  createdAt: String
   customerId: ID!
   status: String!
   total: Float!
   items: [OrderItem!]!
+}
+extend type Query {
+  "The logged-in customer's orders across all stores, newest first. limit 1-100 (default 50)."
+  customerOrders(limit: Int, offset: Int): [Order!]!
 }
 input NewOrder {
   storeId: ID!

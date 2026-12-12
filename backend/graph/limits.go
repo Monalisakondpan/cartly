@@ -68,7 +68,17 @@ func NewComplexity() ComplexityRoot {
 		}
 		return 1 + child*rows
 	}
+	c.Query.CustomerOrders = func(child int, limit, _ *int32) int { return pagedCost(child, limit) }
 	return c
+}
+
+// pagedCost prices a paged list by the most rows it can return.
+func pagedCost(child int, limit *int32) int {
+	rows := DefaultPageSize
+	if limit != nil && *limit > 0 && *limit <= MaxPageSize {
+		rows = int(*limit)
+	}
+	return 1 + child*rows
 }
 
 // Order limits. A quantity below 1 used to be accepted: ordering -5 of a
@@ -154,4 +164,30 @@ func validName(field string, s *string, max int) error {
 		return apperr.New(apperr.BadInput, "%s must be %d characters or fewer", field, max)
 	}
 	return nil
+}
+
+// Paging for lists (orders, stores, admin lists). Without a limit one
+// request would load every row, which gets slow as the shop grows.
+const (
+	DefaultPageSize = 50
+	MaxPageSize     = 100
+	MaxPageOffset   = 100_000
+)
+
+// pageArgs checks optional limit/offset arguments and fills in defaults.
+func pageArgs(limit, offset *int32) (int32, int32, error) {
+	l, o := int32(DefaultPageSize), int32(0)
+	if limit != nil {
+		l = *limit
+	}
+	if offset != nil {
+		o = *offset
+	}
+	if l < 1 || l > MaxPageSize {
+		return 0, 0, apperr.New(apperr.BadInput, "limit must be between 1 and %d", MaxPageSize)
+	}
+	if o < 0 || o > MaxPageOffset {
+		return 0, 0, apperr.New(apperr.BadInput, "offset must be between 0 and %d", MaxPageOffset)
+	}
+	return l, o, nil
 }
