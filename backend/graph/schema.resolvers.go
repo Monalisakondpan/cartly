@@ -519,23 +519,7 @@ func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-
-	var order model.Order
-	err := r.DB.QueryRow(ctx,
-		`UPDATE orders o
-		 SET status = $1
-		 FROM stores s
-		 WHERE o.store_id = s.id
-		   AND o.id = $2
-		   AND s.user_id = $3
-		 RETURNING o.id, o.store_id, o.customer_id, o.status, o.total`,
-		input.Status, orderID, user.UserID,
-	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
-	if err != nil {
-		return nil, apperr.New(apperr.NotFound, "order not found or unauthorized")
-	}
-
-	return &order, nil
+	return r.changeOrderStatus(ctx, user.UserID, orderID, input.Status)
 }
 
 // GenerateProductDescription is the resolver for the generateProductDescription field.

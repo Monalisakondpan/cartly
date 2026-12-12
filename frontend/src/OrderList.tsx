@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Order } from './apiTypes'
@@ -26,11 +27,18 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
   }
 `
 
-const STATUS_OPTIONS = ['pending', 'paid', 'shipped', 'cancelled']
+// Same moves the server allows: forward only, cancel before shipping.
+export const NEXT_STATUSES: Record<string, string[]> = {
+  pending: ['paid', 'cancelled'],
+  paid: ['shipped', 'cancelled'],
+  shipped: [],
+  cancelled: [],
+}
 
 function OrderList() {
   const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY)
   const [updateOrderStatus] = useMutation(UPDATE_ORDER_STATUS_MUTATION)
+  const [statusError, setStatusError] = useState<string | null>(null)
 
   if (loading) return <p>Loading orders...</p>
   if (error) return <p style={{ color: 'red' }}>Error: {error.message}</p>
@@ -38,13 +46,20 @@ function OrderList() {
   const orders = data?.myOrders || []
 
   const handleStatusChange = async (orderId: string, status: string) => {
-    await updateOrderStatus({ variables: { orderId, status } })
+    setStatusError(null)
+    if (status === 'cancelled' && !window.confirm(`Cancel order #${orderId}? Its items go back into stock.`)) return
+    try {
+      await updateOrderStatus({ variables: { orderId, status } })
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Could not change the status')
+    }
     refetch()
   }
 
   return (
     <div className="card">
       <h2>Orders</h2>
+      {statusError && <p role="alert" style={{ color: 'var(--color-error)' }}>{statusError}</p>}
 
       {orders.length === 0 ? (
         <p style={{ color: 'var(--color-muted)' }}>No orders yet.</p>
@@ -67,10 +82,12 @@ function OrderList() {
             >
               <strong>Order #{order.id}</strong>
               <select
+                aria-label={`Status of order ${order.id}`}
                 value={order.status}
+                disabled={(NEXT_STATUSES[order.status] ?? []).length === 0}
                 onChange={(e) => handleStatusChange(order.id, e.target.value)}
               >
-                {STATUS_OPTIONS.map((status) => (
+                {[order.status, ...(NEXT_STATUSES[order.status] ?? [])].map((status) => (
                   <option key={status} value={status}>
                     {status}
                   </option>
