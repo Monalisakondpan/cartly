@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/99designs/gqlgen/graphql/playground"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/cors"
 
 	"cartly/backend/graph"
@@ -63,6 +62,7 @@ func run() error {
 	}
 	pool := db.Connect(cfg)
 	defer pool.Close()
+	ledger := &storage.PGLedger{DB: pool}
 
 	checker := health.New(pool)
 	port := os.Getenv("PORT")
@@ -72,7 +72,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           requestid.Middleware(newRouter(cfg, pool, checker)),
+		Handler:           requestid.Middleware(newRouter(cfg, ledger, checker)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -83,6 +83,9 @@ func run() error {
 	// Stop on Ctrl+C or on SIGTERM, which Docker and Kubernetes send.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Removes images no product uses any more, once an hour.
+	go ledger.RunJanitor(ctx, time.Hour)
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -119,7 +122,8 @@ func run() error {
 
 // newRouter wires every route. It uses its own mux rather than
 // http.DefaultServeMux, which any imported package could add routes to.
-func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) http.Handler {
+func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Checker) http.Handler {
+	pool := ledger.DB
 	mailer := email.NewSender(email.Config{
 		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
 		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
@@ -150,7 +154,7 @@ func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) 
 	// Refresh cookies get the Secure flag whenever the API is served over HTTPS.
 	cookies := session.Middleware(strings.HasPrefix(cfg.UploadBaseURL, "https://"))
 	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, cookies(authn(srv))))))
-	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL)))))
+	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL, ledger)))))
 	mux.Handle("/uploads/", storage.NewFileServer())
 	mux.HandleFunc("GET /healthz", checker.Live)
 	mux.HandleFunc("GET /readyz", checker.Ready)

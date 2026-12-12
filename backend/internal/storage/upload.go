@@ -60,7 +60,9 @@ func randomName() (string, error) {
 //     client's Content-Type, and only raster images are accepted
 //   - the stored name is random and its extension comes from the detected
 //     type, so a client cannot choose ".html" or overwrite another file
-func NewUploadHandler(baseURL string) http.HandlerFunc {
+//   - with a ledger, every upload is recorded against its seller and
+//     refused once the seller's upload limit is reached
+func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -136,6 +138,24 @@ func NewUploadHandler(baseURL string) http.HandlerFunc {
 			log.Error().Err(err).Msg("upload: cannot write file")
 			writeError(w, http.StatusInternalServerError, "could not save the image")
 			return
+		}
+
+		if ledger != nil {
+			written := int64(n)
+			if fi, err := os.Stat(fullPath); err == nil {
+				written = fi.Size()
+			}
+			if err := ledger.Record(r.Context(), user.UserID, filename, written); err != nil {
+				os.Remove(fullPath)
+				if errors.Is(err, ErrQuotaExceeded) {
+					writeError(w, http.StatusInsufficientStorage,
+						"you have reached your image limit; delete products you no longer need and try again")
+					return
+				}
+				log.Error().Err(err).Msg("upload: could not record upload")
+				writeError(w, http.StatusInternalServerError, "could not save the image")
+				return
+			}
 		}
 
 		log.Info().Str("user_id", user.UserID).Str("file", filename).Str("type", contentType).Int64("bytes", header.Size).Msg("image uploaded")
