@@ -1,7 +1,10 @@
+import { API_URL } from './config'
 import { useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 const PRODUCTS_QUERY = gqlCore`
   query Products($storeId: ID!, $search: String, $categoryId: ID, $limit: Int, $offset: Int) {
@@ -150,6 +153,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [imageUrl, setImageUrl] = useState('')
   const [weightGrams, setWeightGrams] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
 
   if (loading) return <p>Loading products...</p>
   if (error) return <p style={{ color: 'red' }}>Error: {error.message}</p>
@@ -187,19 +191,33 @@ function ProductManager({ storeId }: ProductManagerProps) {
     const file = e.target.files?.[0]
     if (!file) return
 
+    setUploadError(null)
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setUploadError('Image must be 5 MB or smaller.')
+      return
+    }
+
     setUploading(true)
     const formData = new FormData()
     formData.append('file', file)
 
     try {
-      const response = await fetch('http://localhost:8080/upload', {
+      // The backend only accepts uploads from a logged-in store owner.
+      const token = localStorage.getItem('token')
+      const response = await fetch(`${API_URL}/upload`, {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok || !result.url) {
+        setUploadError(result.error ?? 'Upload failed. Please try again.')
+        return
+      }
       setImageUrl(result.url)
     } catch (err) {
       console.error('Upload failed:', err)
+      setUploadError('Upload failed. Please check your connection.')
     } finally {
       setUploading(false)
     }
@@ -461,8 +479,13 @@ function ProductManager({ storeId }: ProductManagerProps) {
             <div>
               <label>Image:</label>
               <br />
-              <input type="file" accept="image/*" onChange={handleFileChange} />
+              <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleFileChange} />
               {uploading && <span> Uploading...</span>}
+              {uploadError && (
+                <p role="alert" style={{ color: 'var(--color-error)', margin: '6px 0 0' }}>
+                  {uploadError}
+                </p>
+              )}
             </div>
           </div>
 

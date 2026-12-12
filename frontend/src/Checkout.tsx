@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
@@ -114,7 +115,7 @@ function Checkout() {
     const idempotencyKey = sessionStorage.getItem(`idempotency_${cartKey}`) || crypto.randomUUID()
     sessionStorage.setItem(`idempotency_${cartKey}`, idempotencyKey)
     try {
-      const storeRes = await fetch('http://localhost:8080/query', {
+      const storeRes = await fetch(`${API_URL}/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApolloClient, InMemoryCache, HttpLink, ApolloLink, from, Observable } from '@apollo/client'
@@ -5,7 +6,7 @@ import { ApolloProvider } from '@apollo/client/react'
 import './index.css'
 import App from './App.tsx'
 
-const httpLink = new HttpLink({ uri: 'http://localhost:8080/query' })
+const httpLink = new HttpLink({ uri: `${API_URL}/query` })
 
 type TokenSet = {
   tokenKey: string
@@ -37,7 +38,7 @@ function isExpiredOrExpiringSoon(token: string): boolean {
 
 async function refreshAccessToken(refreshTokenValue: string): Promise<string | null> {
   try {
-    const res = await fetch('http://localhost:8080/query', {
+    const res = await fetch(`${API_URL}/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
