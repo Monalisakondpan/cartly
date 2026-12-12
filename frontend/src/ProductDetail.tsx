@@ -217,12 +217,17 @@ function ProductDetail() {
             {product.stockQuantity > 0 && (
               <>
                 <div style={{ marginBottom: '16px' }}>
-                  <label>Quantity:</label>
+                  <span id="productdetail-quantity">Quantity:</span>
                   <br />
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0', marginTop: '6px' }}>
+                  <div
+                    role="group"
+                    aria-labelledby="productdetail-quantity"
+                    style={{ display: 'flex', alignItems: 'center', gap: '0', marginTop: '6px' }}
+                  >
                     <button
                       type="button"
                       onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                      aria-label="Decrease quantity"
                       style={{
                         width: '36px',
                         height: '36px',
@@ -234,6 +239,8 @@ function ProductDetail() {
                       −
                     </button>
                     <div
+                      aria-live="polite"
+                      aria-label={`Quantity ${quantity}`}
                       style={{
                         width: '48px',
                         height: '36px',
@@ -251,6 +258,7 @@ function ProductDetail() {
                     <button
                       type="button"
                       onClick={() => setQuantity(Math.min(product.stockQuantity, quantity + 1))}
+                      aria-label="Increase quantity"
                       style={{
                         width: '36px',
                         height: '36px',

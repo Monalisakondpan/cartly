@@ -24,7 +24,7 @@ export type Product = {
 
 export type Category = { id: string; name: string; slug: string }
 
-export type OrderItem = { productId: string; quantity: number; priceAtPurchase: number }
+export type OrderItem = { productId: string; productName?: string | null; quantity: number; priceAtPurchase: number }
 
 export type Order = { id: string; status: string; total: number; items: OrderItem[] }
 
@@ -51,4 +51,4 @@ export type AdminOwnerRow = { id: string; email: string; firstName: string; last
 export type AdminCustomerRow = { id: string; email: string; fullName: string }
 export type AdminOrderRow = { id: string; storeName: string; customerEmail: string; status: string; total: number }
 
-export type AuthResult = { token: string; refreshToken: string }
+export type AuthResult = { token: string }

@@ -6,6 +6,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import BackButton from './BackButton'
 import { COUNTRIES, DIAL_CODES } from './countries'
 import { validatePassword } from './utils/validation'
+import { COOKIE_SESSION } from './session'
 
 const REGISTER_MUTATION = gql`
   mutation Register(
@@ -39,7 +40,6 @@ const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
     login(input: { email: $email, password: $password }) {
       token
-      refreshToken
     }
   }
 `
@@ -48,7 +48,6 @@ const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
     registerCustomer(input: { email: $email, password: $password, fullName: $fullName }) {
       token
-      refreshToken
       customer {
         id
         email
@@ -107,8 +106,7 @@ function Register({ onLoginSuccess }: RegisterProps) {
       })
       const loginResult = await login({ variables: { email, password } })
       const token = (loginResult.data as any).login.token
-      const refreshToken = (loginResult.data as any).login.refreshToken
-      localStorage.setItem('refreshToken', refreshToken)
+      localStorage.setItem('refreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       onLoginSuccess(token)
       navigate('/dashboard')
     } catch (err) {
@@ -133,9 +131,8 @@ function Register({ onLoginSuccess }: RegisterProps) {
         variables: { email, password, fullName },
       })
       const token = (result.data as any).registerCustomer.token
-      const refreshToken = (result.data as any).registerCustomer.refreshToken
       localStorage.setItem('customerToken', token)
-      localStorage.setItem('customerRefreshToken', refreshToken)
+      localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       navigate('/explore')
     } catch (err) {
       console.error('Customer registration failed:', err)
@@ -190,9 +187,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
               <form onSubmit={handleSellerSubmit} autoComplete="off">
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                   <div>
-                    <label>First Name</label>
+                    <label htmlFor="register-first-name">First Name</label>
                     <br />
                     <input
+                      id="register-first-name"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
                       required
@@ -202,9 +200,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                     />
                   </div>
                   <div>
-                    <label>Last Name</label>
+                    <label htmlFor="register-last-name">Last Name</label>
                     <br />
                     <input
+                      id="register-last-name"
                       value={lastName}
                       onChange={(e) => setLastName(e.target.value)}
                       required
@@ -216,9 +215,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Email</label>
+                  <label htmlFor="register-email">Email</label>
                   <br />
                   <input
+                    id="register-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -229,9 +229,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Country</label>
+                  <label htmlFor="register-country">Country</label>
                   <br />
                   <select
+                    id="register-country"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
                     required
@@ -247,7 +248,7 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Mobile Number</label>
+                  <label htmlFor="register-mobile-number">Mobile Number</label>
                   <br />
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <span
@@ -263,6 +264,7 @@ function Register({ onLoginSuccess }: RegisterProps) {
                       {country ? DIAL_CODES[country] : '+__'}
                     </span>
                     <input
+                      id="register-mobile-number"
                       type="tel"
                       value={mobileNumber}
                       onChange={(e) => setMobileNumber(e.target.value)}
@@ -274,9 +276,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Address</label>
+                  <label htmlFor="register-address">Address</label>
                   <br />
                   <input
+                    id="register-address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     required
@@ -286,10 +289,11 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '8px' }}>
-                  <label>Password</label>
+                  <label htmlFor="register-password">Password</label>
                   <br />
                   <div style={{ position: 'relative' }}>
                     <input
+                      id="register-password"
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -342,9 +346,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
               <form onSubmit={handleCustomerSubmit} autoComplete="off">
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
                   <div>
-                    <label>First Name</label>
+                    <label htmlFor="register-first-name-2">First Name</label>
                     <br />
                     <input
+                      id="register-first-name-2"
                       value={firstName}
                       onChange={(e) => setFirstName(e.target.value)}
                       required
@@ -354,9 +359,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                     />
                   </div>
                   <div>
-                    <label>Last Name</label>
+                    <label htmlFor="register-last-name-2">Last Name</label>
                     <br />
                     <input
+                      id="register-last-name-2"
                       value={lastName}
                       onChange={(e) => setLastName(e.target.value)}
                       required
@@ -368,9 +374,10 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Email</label>
+                  <label htmlFor="register-email-2">Email</label>
                   <br />
                   <input
+                    id="register-email-2"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -381,10 +388,11 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </div>
 
                 <div style={{ marginBottom: '8px' }}>
-                  <label>Password</label>
+                  <label htmlFor="register-password-2">Password</label>
                   <br />
                   <div style={{ position: 'relative' }}>
                     <input
+                      id="register-password-2"
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}

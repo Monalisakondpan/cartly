@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { OWNER_SESSION, refreshSession, logoutSession } from './session'
+import { OWNER_SESSION, CUSTOMER_SESSION, COOKIE_SESSION, refreshSession, logoutSession, startSession } from './session'
 
 function jsonResponse(body: unknown) {
   return Promise.resolve({ json: () => Promise.resolve(body) } as Response)
@@ -15,33 +15,58 @@ describe('session', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('stores both the new access token and the rotated refresh token', async () => {
-    localStorage.setItem('token', 'old-access')
-    localStorage.setItem('refreshToken', 'old-refresh')
-    fetchMock.mockReturnValue(jsonResponse({ data: { refreshToken: { token: 'new-access', refreshToken: 'new-refresh' } } }))
+  it('never keeps the refresh token in localStorage after login', () => {
+    startSession(OWNER_SESSION, 'access')
+    expect(localStorage.getItem('token')).toBe('access')
+    expect(localStorage.getItem('refreshToken')).toBe(COOKIE_SESSION)
+  })
 
-    await expect(refreshSession(OWNER_SESSION)).resolves.toBe('new-access')
-    expect(localStorage.getItem('token')).toBe('new-access')
-    expect(localStorage.getItem('refreshToken')).toBe('new-refresh')
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).variables.refreshToken).toBe('old-refresh')
+  it('refreshes with the httpOnly cookie: sends only the role, with credentials', async () => {
+    startSession(CUSTOMER_SESSION, 'old-access')
+    fetchMock.mockReturnValue(jsonResponse({ data: { refreshToken: { token: 'new-access' } } }))
+
+    await expect(refreshSession(CUSTOMER_SESSION)).resolves.toBe('new-access')
+    const [, init] = fetchMock.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(init.credentials).toBe('include')
+    expect(init.headers['X-Cartly-Client']).toBe('web')
+    expect(body.variables).toEqual({ refreshToken: null, role: 'customer' })
+    expect(body.query).not.toMatch(/\{ token refreshToken \}/)
+    expect(localStorage.getItem('customerToken')).toBe('new-access')
+    expect(localStorage.getItem('customerRefreshToken')).toBe(COOKIE_SESSION)
+  })
+
+  it('moves a session from before the cookie change into a cookie', async () => {
+    localStorage.setItem('token', 'old-access')
+    localStorage.setItem('refreshToken', 'legacy-refresh')
+    fetchMock.mockReturnValue(jsonResponse({ data: { refreshToken: { token: 'new-access' } } }))
+
+    await refreshSession(OWNER_SESSION)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).variables.refreshToken).toBe('legacy-refresh')
+    // The real token is gone from localStorage; only the marker is left.
+    expect(localStorage.getItem('refreshToken')).toBe(COOKIE_SESSION)
+  })
+
+  it('does not call the server when there is no session', async () => {
+    await expect(refreshSession(OWNER_SESSION)).resolves.toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('sends only one refresh request when many happen at once', async () => {
-    localStorage.setItem('refreshToken', 'old-refresh')
+    startSession(OWNER_SESSION, 'old')
     let resolve!: (v: Response) => void
     fetchMock.mockReturnValue(new Promise<Response>((r) => (resolve = r)))
 
     const all = Promise.all([refreshSession(OWNER_SESSION), refreshSession(OWNER_SESSION), refreshSession(OWNER_SESSION)])
-    resolve({ json: () => Promise.resolve({ data: { refreshToken: { token: 'a', refreshToken: 'r' } } }) } as Response)
+    resolve({ json: () => Promise.resolve({ data: { refreshToken: { token: 'a' } } }) } as Response)
 
     expect(await all).toEqual(['a', 'a', 'a'])
     // Two calls with the same single-use token would trigger reuse detection.
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it('clears the session when the server rejects the refresh token', async () => {
-    localStorage.setItem('token', 'old-access')
-    localStorage.setItem('refreshToken', 'revoked')
+  it('clears the session when the server rejects the refresh cookie', async () => {
+    startSession(OWNER_SESSION, 'old-access')
     fetchMock.mockReturnValue(jsonResponse({ errors: [{ message: 'invalid or expired session' }] }))
 
     await expect(refreshSession(OWNER_SESSION)).resolves.toBeNull()
@@ -50,30 +75,29 @@ describe('session', () => {
   })
 
   it('keeps the session on a network error so it can retry later', async () => {
-    localStorage.setItem('token', 'old-access')
-    localStorage.setItem('refreshToken', 'still-valid')
+    startSession(OWNER_SESSION, 'old-access')
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     await expect(refreshSession(OWNER_SESSION)).resolves.toBeNull()
-    expect(localStorage.getItem('refreshToken')).toBe('still-valid')
+    expect(localStorage.getItem('refreshToken')).toBe(COOKIE_SESSION)
   })
 
-  it('logout revokes the refresh token on the server and clears both tokens', async () => {
-    localStorage.setItem('token', 'access')
-    localStorage.setItem('refreshToken', 'refresh-to-revoke')
+  it('logout asks the server to revoke the cookie and clears local state', async () => {
+    startSession(OWNER_SESSION, 'access')
     fetchMock.mockReturnValue(jsonResponse({ data: { logout: true } }))
 
     await logoutSession(OWNER_SESSION)
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
-    expect(body.query).toContain('logout(refreshToken: $refreshToken)')
-    expect(body.variables.refreshToken).toBe('refresh-to-revoke')
+    const [, init] = fetchMock.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(init.credentials).toBe('include')
+    expect(body.query).toContain('logout(refreshToken: $refreshToken, role: $role)')
+    expect(body.variables).toEqual({ refreshToken: null, role: 'owner' })
     expect(localStorage.getItem('token')).toBeNull()
     expect(localStorage.getItem('refreshToken')).toBeNull()
   })
 
-  it('logout still clears local tokens when the server is unreachable', async () => {
-    localStorage.setItem('token', 'access')
-    localStorage.setItem('refreshToken', 'refresh')
+  it('logout still clears local state when the server is unreachable', async () => {
+    startSession(OWNER_SESSION, 'access')
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
 
     await logoutSession(OWNER_SESSION)

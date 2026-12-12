@@ -5,6 +5,7 @@ import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
 
 import { priceError, stockError } from './cartUtils'
+import { slugInputProps, slugify } from './utils/validation'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
@@ -144,6 +145,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [categoryId, setCategoryId] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategorySlug, setNewCategorySlug] = useState('')
+  const [categoryError, setCategoryError] = useState('')
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -300,12 +302,17 @@ function ProductManager({ storeId }: ProductManagerProps) {
 
   const handleCreateCategory = async (e: FormEvent) => {
     e.preventDefault()
-    await createCategory({
-      variables: { storeId, name: newCategoryName, slug: newCategorySlug },
-    })
-    setNewCategoryName('')
-    setNewCategorySlug('')
-    refetchCategories()
+    setCategoryError('')
+    try {
+      await createCategory({
+        variables: { storeId, name: newCategoryName, slug: newCategorySlug },
+      })
+      setNewCategoryName('')
+      setNewCategorySlug('')
+      refetchCategories()
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not add the category')
+    }
   }
 
   return (
@@ -317,27 +324,33 @@ function ProductManager({ storeId }: ProductManagerProps) {
           style={{ display: 'flex', gap: '10px', alignItems: 'flex-end', flexWrap: 'wrap' }}
         >
           <div>
-            <label>Name:</label>
+            <label htmlFor="productmanager-name">Name:</label>
             <br />
             <input
+              id="productmanager-name"
               value={newCategoryName}
-              onChange={(e) => setNewCategoryName(e.target.value)}
+              onChange={(e) => {
+                setNewCategoryName(e.target.value)
+                if (!newCategorySlug || newCategorySlug === slugify(newCategoryName)) setNewCategorySlug(slugify(e.target.value))
+              }}
               required
               maxLength={255}
             />
           </div>
           <div>
-            <label>Slug:</label>
+            <label htmlFor="productmanager-slug">Slug:</label>
             <br />
             <input
+              id="productmanager-slug"
               value={newCategorySlug}
-              onChange={(e) => setNewCategorySlug(e.target.value)}
+              onChange={(e) => setNewCategorySlug(e.target.value.toLowerCase())}
               required
-              maxLength={255}
+              {...slugInputProps}
             />
           </div>
           <button type="submit">Add Category</button>
         </form>
+        {categoryError && <p role="alert" style={{ color: 'var(--color-error)' }}>{categoryError}</p>}
         <div style={{ marginTop: '12px' }}>
           {categories.map((cat) => (
             <span key={cat.id} className="tag" style={{ marginRight: '8px' }}>
@@ -352,9 +365,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
 
         <div style={{ display: 'flex', gap: '16px', marginBottom: '20px', flexWrap: 'wrap' }}>
           <div>
-            <label>Search:</label>
+            <label htmlFor="productmanager-search">Search:</label>
             <br />
             <input
+              id="productmanager-search"
               value={searchText}
               onChange={(e) => {
                 setSearchText(e.target.value)
@@ -364,9 +378,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
             />
           </div>
           <div>
-            <label>Filter by Category:</label>
+            <label htmlFor="productmanager-filter-by-category">Filter by Category:</label>
             <br />
             <select
+              id="productmanager-filter-by-category"
               value={filterCategoryId}
               onChange={(e) => {
                 setFilterCategoryId(e.target.value)
@@ -387,31 +402,37 @@ function ProductManager({ storeId }: ProductManagerProps) {
           <h3>{editingId ? 'Edit Product' : 'Add Product'}</h3>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div>
-              <label>Name:</label>
+              <label htmlFor="productmanager-name-2">Name:</label>
               <br />
               <input
+                id="productmanager-name-2"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  if (!slug || slug === slugify(name)) setSlug(slugify(e.target.value))
+                }}
                 required
                 maxLength={255}
                 style={{ width: '100%' }}
               />
             </div>
             <div>
-              <label>Slug:</label>
+              <label htmlFor="productmanager-slug-2">Slug:</label>
               <br />
               <input
+                id="productmanager-slug-2"
                 value={slug}
-                onChange={(e) => setSlug(e.target.value)}
+                onChange={(e) => setSlug(e.target.value.toLowerCase())}
                 required
-                maxLength={255}
+                {...slugInputProps}
                 style={{ width: '100%' }}
               />
             </div>
             <div style={{ gridColumn: 'span 2' }}>
-              <label>Description:</label>
+              <label htmlFor="productmanager-description">Description:</label>
               <br />
               <textarea
+                id="productmanager-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={1000}
@@ -423,9 +444,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
             </div>
             <div style={{ gridColumn: 'span 2', display: 'flex', gap: '10px', alignItems: 'flex-end' }}>
               <div style={{ flex: 1 }}>
-                <label>AI Keywords (optional):</label>
+                <label htmlFor="productmanager-ai-keywords-optional">AI Keywords (optional):</label>
                 <br />
                 <input
+                  id="productmanager-ai-keywords-optional"
                   value={keywords}
                   onChange={(e) => setKeywords(e.target.value)}
                   placeholder="e.g. handmade, durable, gift"
@@ -443,9 +465,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               </button>
             </div>
             <div>
-              <label>Price:</label>
+              <label htmlFor="productmanager-price">Price:</label>
               <br />
               <input
+                id="productmanager-price"
                 type="number"
                 step="0.01"
                 min="0.01"
@@ -457,9 +480,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               />
             </div>
             <div>
-              <label>Stock Quantity:</label>
+              <label htmlFor="productmanager-stock-quantity">Stock Quantity:</label>
               <br />
               <input
+                id="productmanager-stock-quantity"
                 type="number"
                 min="0"
                 step="1"
@@ -471,9 +495,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               />
             </div>
             <div>
-              <label>Weight (grams):</label>
+              <label htmlFor="productmanager-weight-grams">Weight (grams):</label>
               <br />
               <input
+                id="productmanager-weight-grams"
                 type="number"
                 value={weightGrams}
                 onChange={(e) => setWeightGrams(e.target.value)}
@@ -482,9 +507,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               />
             </div>
             <div>
-              <label>Category:</label>
+              <label htmlFor="productmanager-category">Category:</label>
               <br />
               <select
+                id="productmanager-category"
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 style={{ width: '100%' }}
@@ -498,9 +524,10 @@ function ProductManager({ storeId }: ProductManagerProps) {
               </select>
             </div>
             <div>
-              <label>Image:</label>
+              <label htmlFor="productmanager-image">Image:</label>
               <br />
-              <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleFileChange} />
+              <input
+                id="productmanager-image" type="file" accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleFileChange} />
               {uploading && <span> Uploading...</span>}
               {uploadError && (
                 <p role="alert" style={{ color: 'var(--color-error)', margin: '6px 0 0' }}>

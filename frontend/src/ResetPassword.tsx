@@ -86,10 +86,11 @@ function ResetPassword() {
 
           <form onSubmit={handleSubmit} autoComplete="off">
             <div style={{ marginBottom: '12px' }}>
-              <label>New Password</label>
+              <label htmlFor="resetpassword-new-password">New Password</label>
               <br />
               <div style={{ position: 'relative' }}>
                 <input
+                  id="resetpassword-new-password"
                   type={showPassword ? 'text' : 'password'}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
@@ -114,9 +115,10 @@ function ResetPassword() {
             </div>
 
             <div style={{ marginBottom: '8px' }}>
-              <label>Confirm Password</label>
+              <label htmlFor="resetpassword-confirm-password">Confirm Password</label>
               <br />
               <input
+                id="resetpassword-confirm-password"
                 type={showPassword ? 'text' : 'password'}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}

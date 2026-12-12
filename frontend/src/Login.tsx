@@ -5,12 +5,12 @@ import { gql } from '@apollo/client'
 import type { AuthResult } from './apiTypes'
 import { useNavigate, Link } from 'react-router-dom'
 import BackButton from './BackButton'
+import { COOKIE_SESSION } from './session'
 
 const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
     login(input: { email: $email, password: $password }) {
       token
-      refreshToken
       user {
         id
         email
@@ -24,7 +24,6 @@ const LOGIN_CUSTOMER_MUTATION = gql`
   mutation LoginCustomer($email: String!, $password: String!) {
     loginCustomer(input: { email: $email, password: $password }) {
       token
-      refreshToken
       customer {
         id
         email
@@ -52,8 +51,7 @@ function Login({ onLoginSuccess }: LoginProps) {
       const result = await login({ variables: { email, password } })
       if (!result.data) return
       const token = result.data.login.token
-      const refreshToken = result.data.login.refreshToken
-      localStorage.setItem('refreshToken', refreshToken)
+      localStorage.setItem('refreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       onLoginSuccess(token)
       setEmail('')
       setPassword('')
@@ -68,9 +66,8 @@ function Login({ onLoginSuccess }: LoginProps) {
     try {
       const result = await loginCustomer({ variables: { email, password } })
       const token = (result.data as any).loginCustomer.token
-      const refreshToken = (result.data as any).loginCustomer.refreshToken
       localStorage.setItem('customerToken', token)
-      localStorage.setItem('customerRefreshToken', refreshToken)
+      localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       setEmail('')
       setPassword('')
       navigate('/explore')
@@ -130,9 +127,10 @@ function Login({ onLoginSuccess }: LoginProps) {
           </p>
           <form onSubmit={accountType === 'seller' ? handleSellerSubmit : handleCustomerSubmit} autoComplete="off">
             <div style={{ marginBottom: '14px' }}>
-              <label>Email</label>
+              <label htmlFor="login-email">Email</label>
               <br />
               <input
+                id="login-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -142,10 +140,11 @@ function Login({ onLoginSuccess }: LoginProps) {
               />
             </div>
             <div style={{ marginBottom: '8px' }}>
-              <label>Password</label>
+              <label htmlFor="login-password">Password</label>
               <br />
               <div style={{ position: 'relative' }}>
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

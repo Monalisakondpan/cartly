@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"cartly/backend/internal/auth"
@@ -59,7 +60,9 @@ func randomName() (string, error) {
 //     client's Content-Type, and only raster images are accepted
 //   - the stored name is random and its extension comes from the detected
 //     type, so a client cannot choose ".html" or overwrite another file
-func NewUploadHandler(baseURL string) http.HandlerFunc {
+//   - with a ledger, every upload is recorded against its seller and
+//     refused once the seller's upload limit is reached
+func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -137,6 +140,24 @@ func NewUploadHandler(baseURL string) http.HandlerFunc {
 			return
 		}
 
+		if ledger != nil {
+			written := int64(n)
+			if fi, err := os.Stat(fullPath); err == nil {
+				written = fi.Size()
+			}
+			if err := ledger.Record(r.Context(), user.UserID, filename, written); err != nil {
+				os.Remove(fullPath)
+				if errors.Is(err, ErrQuotaExceeded) {
+					writeError(w, http.StatusInsufficientStorage,
+						"you have reached your image limit; delete products you no longer need and try again")
+					return
+				}
+				log.Error().Err(err).Msg("upload: could not record upload")
+				writeError(w, http.StatusInternalServerError, "could not save the image")
+				return
+			}
+		}
+
 		log.Info().Str("user_id", user.UserID).Str("file", filename).Str("type", contentType).Int64("bytes", header.Size).Msg("image uploaded")
 		writeJSON(w, http.StatusCreated, map[string]string{"url": baseURL + "/uploads/" + filename})
 	}
@@ -159,4 +180,18 @@ func NewFileServer() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		fs.ServeHTTP(w, r)
 	})
+}
+
+// uploadedName matches the names this handler gives files: 32 random hex
+// characters plus one of the allowed image extensions.
+var uploadedName = regexp.MustCompile(`^[0-9a-f]{32}\.(jpg|png|gif|webp)$`)
+
+// IsUploadedImageURL reports whether url points to an image this server
+// stored, under baseURL + "/uploads/". Product images must be one of ours:
+// an outside link would let a seller load tracking pixels or unsafe content
+// into every customer's browser.
+func IsUploadedImageURL(baseURL, url string) bool {
+	prefix := strings.TrimRight(baseURL, "/") + "/uploads/"
+	name, ok := strings.CutPrefix(url, prefix)
+	return ok && uploadedName.MatchString(name)
 }

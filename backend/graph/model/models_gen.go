@@ -124,8 +124,12 @@ type NewStore struct {
 }
 
 type Order struct {
-	ID         string       `json:"id"`
-	StoreID    string       `json:"storeId"`
+	ID      string `json:"id"`
+	StoreID string `json:"storeId"`
+	// Filled in for customerOrders.
+	StoreName *string `json:"storeName,omitempty"`
+	// Filled in for customerOrders (RFC 3339).
+	CreatedAt  *string      `json:"createdAt,omitempty"`
 	CustomerID string       `json:"customerId"`
 	Status     string       `json:"status"`
 	Total      float64      `json:"total"`
@@ -133,8 +137,10 @@ type Order struct {
 }
 
 type OrderItem struct {
-	ID              string  `json:"id"`
-	ProductID       string  `json:"productId"`
+	ID        string `json:"id"`
+	ProductID string `json:"productId"`
+	// The product's name, kept even after the product is archived.
+	ProductName     *string `json:"productName,omitempty"`
 	Quantity        int32   `json:"quantity"`
 	PriceAtPurchase float64 `json:"priceAtPurchase"`
 }
@@ -189,6 +195,8 @@ type Query struct {
 type RefreshPayload struct {
 	Token string `json:"token"`
 	// A new refresh token. The one sent in is revoked and can't be used again.
+	// Empty for the website (X-Cartly-Client: web), which gets it as an httpOnly
+	// cookie instead, out of reach of page scripts.
 	RefreshToken string `json:"refreshToken"`
 }
 

@@ -153,16 +153,26 @@ input OrderItemInput {
 type OrderItem {
   id: ID!
   productId: ID!
+  "The product's name, kept even after the product is archived."
+  productName: String
   quantity: Int!
   priceAtPurchase: Float!
 }
 type Order {
   id: ID!
   storeId: ID!
+  "Filled in for customerOrders."
+  storeName: String
+  "Filled in for customerOrders (RFC 3339)."
+  createdAt: String
   customerId: ID!
   status: String!
   total: Float!
   items: [OrderItem!]!
+}
+extend type Query {
+  "The logged-in customer's orders across all stores, newest first. limit 1-100 (default 50)."
+  customerOrders(limit: Int, offset: Int): [Order!]!
 }
 input NewOrder {
   storeId: ID!
@@ -173,7 +183,8 @@ extend type Mutation {
   createOrder(input: NewOrder!): Order!
 }
 extend type Query {
-  myOrders: [Order!]!
+  "Paged: limit 1-100 (default 50), offset from 0."
+  myOrders(limit: Int, offset: Int): [Order!]!
 }
 input UpdateOrderStatusInput {
   status: String!
@@ -227,7 +238,7 @@ type PlatformStats {
 }
 
 extend type Query {
-  allStores: [StoreWithOwner!]!
+  allStores(limit: Int, offset: Int): [StoreWithOwner!]!
   platformStats: PlatformStats!
 }
 
@@ -237,20 +248,30 @@ extend type Mutation {
 
 type RefreshPayload {
   token: String!
-  "A new refresh token. The one sent in is revoked and can't be used again."
+  """
+  A new refresh token. The one sent in is revoked and can't be used again.
+  Empty for the website (X-Cartly-Client: web), which gets it as an httpOnly
+  cookie instead, out of reach of page scripts.
+  """
   refreshToken: String!
 }
 
 extend type Mutation {
-  refreshToken(refreshToken: String!): RefreshPayload!
-  "Ends the session that owns this refresh token. Always returns true."
-  logout(refreshToken: String!): Boolean!
+  """
+  Exchanges a refresh token for new tokens. Apps pass refreshToken; the
+  website leaves it out and passes role (owner, customer or admin), and the
+  token is read from that role's httpOnly cookie.
+  """
+  refreshToken(refreshToken: String, role: String): RefreshPayload!
+  "Ends the session that owns this refresh token (or the role's cookie). Always returns true."
+  logout(refreshToken: String, role: String): Boolean!
   "Ends every session of the logged-in account, on all devices."
   logoutAllDevices: Boolean!
 }
 
 extend type Query {
-  stores: [Store!]!
+  "Paged: limit 1-100 (default 50), offset from 0."
+  stores(limit: Int, offset: Int): [Store!]!
 }
 
 extend type Mutation {
@@ -294,9 +315,9 @@ type OrderWithDetails {
 }
 
 extend type Query {
-  allOwners: [OwnerWithStats!]!
-  allCustomers: [CustomerWithStats!]!
-  allOrders: [OrderWithDetails!]!
+  allOwners(limit: Int, offset: Int): [OwnerWithStats!]!
+  allCustomers(limit: Int, offset: Int): [CustomerWithStats!]!
+  allOrders(limit: Int, offset: Int): [OrderWithDetails!]!
 }
 
 type AgentProposal {

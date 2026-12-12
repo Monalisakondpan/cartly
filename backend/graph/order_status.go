@@ -1,0 +1,91 @@
+package graph
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"cartly/backend/graph/model"
+	"cartly/backend/internal/apperr"
+)
+
+// Order statuses and the moves a seller may make between them. Anything
+// else is refused: a status can't be made up, and an order can't go
+// backwards (shipped -> pending) or come back from cancelled.
+var orderTransitions = map[string][]string{
+	"pending":   {"paid", "cancelled"},
+	"paid":      {"shipped", "cancelled"},
+	"shipped":   {},
+	"cancelled": {},
+}
+
+// NextStatuses lists where an order in status s may go next.
+func NextStatuses(s string) []string { return orderTransitions[s] }
+
+func canMove(from, to string) bool {
+	for _, next := range orderTransitions[from] {
+		if next == to {
+			return true
+		}
+	}
+	return false
+}
+
+// changeOrderStatus moves an order of this owner's store to a new status.
+// Cancelling puts the ordered quantities back in stock, in the same
+// transaction, so stock is never lost.
+func (r *Resolver) changeOrderStatus(ctx context.Context, ownerID, orderID, to string) (*model.Order, error) {
+	if _, known := orderTransitions[to]; !known {
+		return nil, apperr.New(apperr.BadInput, "status must be one of pending, paid, shipped or cancelled")
+	}
+
+	tx, err := r.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	// Lock the order so two status changes can't interleave (e.g. two
+	// cancels restocking twice).
+	var from string
+	err = tx.QueryRow(ctx,
+		`SELECT o.status FROM orders o JOIN stores s ON s.id = o.store_id
+		 WHERE o.id = $1 AND s.user_id = $2 FOR UPDATE OF o`, orderID, ownerID,
+	).Scan(&from)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.New(apperr.NotFound, "order not found or unauthorized")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if from != to {
+		if !canMove(from, to) {
+			return nil, apperr.New(apperr.Conflict, "an order that is %s can't be changed to %s", from, to)
+		}
+		if to == "cancelled" {
+			// Sum per product: one order can list the same product twice.
+			if _, err := tx.Exec(ctx,
+				`UPDATE products p SET stock_quantity = p.stock_quantity + x.qty
+				 FROM (SELECT product_id, SUM(quantity) AS qty FROM order_items
+				       WHERE order_id = $1 GROUP BY product_id) x
+				 WHERE p.id = x.product_id`, orderID); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE orders SET status = $1 WHERE id = $2`, to, orderID); err != nil {
+			return nil, err
+		}
+	}
+
+	var o model.Order
+	if err := tx.QueryRow(ctx, `SELECT id, store_id, customer_id, status, total FROM orders WHERE id = $1`, orderID).
+		Scan(&o.ID, &o.StoreID, &o.CustomerID, &o.Status, &o.Total); err != nil {
+		return nil, err
+	}
+	if err := loadOrderItems(ctx, tx, []*model.Order{&o}); err != nil {
+		return nil, err
+	}
+	return &o, tx.Commit(ctx)
+}

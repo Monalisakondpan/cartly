@@ -142,13 +142,15 @@ func countRootFields(set ast.SelectionSet) int {
 	return n
 }
 
-// countFields counts every field by its schema name (not its alias).
+// countFields counts the top-level fields by their schema name (not their
+// alias), following fragments. Only top-level fields are counted: mutations
+// like login and refreshToken only exist there, and a result field with the
+// same name (RefreshPayload.refreshToken) must not count as a second call.
 func countFields(set ast.SelectionSet, counts map[string]int) {
 	for _, sel := range set {
 		switch s := sel.(type) {
 		case *ast.Field:
 			counts[s.Name]++
-			countFields(s.SelectionSet, counts)
 		case *ast.InlineFragment:
 			countFields(s.SelectionSet, counts)
 		case *ast.FragmentSpread:
