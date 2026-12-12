@@ -1,0 +1,69 @@
+# Runs the whole app: docker compose up --build
+# Then open http://localhost:5173 (API on http://localhost:8080).
+# Other ports: WEB_PORT=5180 API_PORT=8090 docker compose up --build
+#
+# Required: export JWT_SECRET=$(openssl rand -hex 32)
+# Optional: GROQ_API_KEY (AI features), SMTP_EMAIL / SMTP_PASSWORD (emails).
+name: cartly
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: cartly
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cartly-local-only}
+      POSTGRES_DB: cartly
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cartly -d cartly"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    entrypoint: ["/app/migrate"]
+    environment: &api-env
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: cartly
+      DB_PASSWORD: ${DB_PASSWORD:-cartly-local-only}
+      DB_NAME: cartly
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET, e.g. export JWT_SECRET=$(openssl rand -hex 32)}
+      APP_ENV: production
+      CORS_ORIGINS: http://localhost:${WEB_PORT:-5173}
+      FRONTEND_URL: http://localhost:${WEB_PORT:-5173}
+      UPLOAD_BASE_URL: http://localhost:${API_PORT:-8080}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SMTP_EMAIL: ${SMTP_EMAIL:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./backend
+    environment: *api-env
+    ports:
+      - "${API_PORT:-8080}:8080"
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 35s # longer than the server's 30s drain
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:${API_PORT:-8080}
+    ports:
+      - "${WEB_PORT:-5173}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  uploads:

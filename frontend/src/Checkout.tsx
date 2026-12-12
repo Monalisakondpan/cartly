@@ -1,12 +1,13 @@
-import { API_URL } from './config'
 import { useState, useEffect } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
+import { readCart, cartTotalCents, formatMoney, orderItems, toCents } from './cartUtils'
+import type { CartItem } from './cartUtils'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -44,13 +45,13 @@ const CREATE_ORDER_MUTATION = gql`
   }
 `
 
-type CartItem = {
-  id: string
-  name: string
-  price: number
-  quantity: number
-  imageUrl?: string | null
-}
+const STORE_ID_QUERY = gql`
+  query StoreId($slug: String!) {
+    storeBySlug(slug: $slug) {
+      id
+    }
+  }
+`
 
 function Checkout() {
   const { slug } = useParams<{ slug: string }>()
@@ -73,15 +74,15 @@ function Checkout() {
   const cartKey = `cart_${slug}`
 
   useEffect(() => {
-    const stored = JSON.parse(localStorage.getItem(cartKey) || '[]')
-    setItems(stored)
+    setItems(readCart(cartKey))
   }, [cartKey])
 
   const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
   const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
   const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const client = useApolloClient()
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const totalCents = cartTotalCents(items)
 
   const handleAuth = async (e: FormEvent) => {
     e.preventDefault()
@@ -116,23 +117,23 @@ function Checkout() {
     const idempotencyKey = sessionStorage.getItem(`idempotency_${cartKey}`) || crypto.randomUUID()
     sessionStorage.setItem(`idempotency_${cartKey}`, idempotencyKey)
     try {
-      const storeRes = await fetch(`${API_URL}/query`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: `query { storeBySlug(slug: "${slug}") { id } }`,
-        }),
+      // The slug comes from the URL, so it is sent as a variable, never
+      // pasted into the query text.
+      const storeRes = await client.query<{ storeBySlug: { id: string } | null }>({
+        query: STORE_ID_QUERY,
+        variables: { slug },
+        fetchPolicy: 'network-only',
       })
-      const storeJson = await storeRes.json()
-      const storeId = storeJson.data.storeBySlug.id
+      const storeId = storeRes.data?.storeBySlug?.id
+      if (!storeId) {
+        setErrorMsg('This store no longer exists.')
+        return
+      }
 
       const result = await createOrder({
         variables: {
           storeId,
-          items: items.map((item) => ({
-            productId: item.id,
-            quantity: item.quantity,
-          })),
+          items: orderItems(items),
           idempotencyKey,
         },
         context: {
@@ -160,7 +161,7 @@ function Checkout() {
         <div className="card">
           <h2>Order Placed!</h2>
           <p>Order #{orderResult.id}</p>
-          <p>Total: ${orderResult.total}</p>
+          <p>Total: ${Number(orderResult.total).toFixed(2)}</p>
           <p>Status: {orderResult.status}</p>
           <Link to={`/store/${slug}`}>
             <button>Back to Store</button>
@@ -214,7 +215,7 @@ function Checkout() {
                 <div style={{ width: '44px', height: '44px', borderRadius: '6px', background: 'var(--color-border)' }} />
               )}
               <span style={{ flex: 1 }}>{item.name} x {item.quantity}</span>
-              <span>${(item.price * item.quantity).toFixed(2)}</span>
+              <span>${formatMoney(toCents(item.price) * item.quantity)}</span>
             </div>
           ))}
           <div
@@ -227,7 +228,7 @@ function Checkout() {
             }}
           >
             <span>Total</span>
-            <span>${total.toFixed(2)}</span>
+            <span>${formatMoney(totalCents)}</span>
           </div>
         </div>
 

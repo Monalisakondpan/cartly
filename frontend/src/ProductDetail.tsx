@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { Store, Product } from './apiTypes'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
@@ -40,12 +41,12 @@ function ProductDetail() {
   const isCustomerLoggedIn = !!customerToken
   const isOwnerLoggedIn = !!ownerToken
 
-  const { data: storeData, loading: storeLoading } = useQuery(STORE_BY_SLUG_QUERY, {
+  const { data: storeData, loading: storeLoading } = useQuery<{ storeBySlug: Store | null }>(STORE_BY_SLUG_QUERY, {
     variables: { slug },
   })
   const store = storeData?.storeBySlug
 
-  const { data: productData, loading: productLoading } = useQuery(PRODUCT_BY_SLUG_QUERY, {
+  const { data: productData, loading: productLoading } = useQuery<{ productBySlug: Product | null }>(PRODUCT_BY_SLUG_QUERY, {
     variables: { storeId: store?.id, slug: productSlug },
     skip: !store,
   })
@@ -70,7 +71,7 @@ function ProductDetail() {
   if (storeLoading || productLoading)
     return <p style={{ textAlign: 'center', marginTop: '60px' }}>Loading...</p>
 
-  if (!product)
+  if (!store || !product)
     return <p style={{ textAlign: 'center', marginTop: '60px' }}>Product not found.</p>
 
   const addItemToCart = () => {

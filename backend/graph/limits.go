@@ -1,9 +1,13 @@
 package graph
 
 import (
-	"cartly/backend/internal/apperr"
+	"slices"
+	"strings"
 
+	"cartly/backend/graph/model"
+	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/gqlguard"
+	"cartly/backend/internal/money"
 )
 
 // Paging limits for the public products list. Without them one request
@@ -63,4 +67,60 @@ func NewComplexity() ComplexityRoot {
 		return 1 + child*rows
 	}
 	return c
+}
+
+// Order limits. A quantity below 1 used to be accepted: ordering -5 of a
+// product added stock and produced a negative total.
+const (
+	MaxOrderLines   = 50
+	MaxLineQuantity = 1000
+	MaxStock        = 1_000_000
+)
+
+func validOrderItems(items []*model.OrderItemInput) error {
+	if len(items) == 0 {
+		return apperr.New(apperr.BadInput, "an order needs at least one item")
+	}
+	if len(items) > MaxOrderLines {
+		return apperr.New(apperr.BadInput, "an order can have at most %d items", MaxOrderLines)
+	}
+	for _, it := range items {
+		if it == nil || it.Quantity < 1 || it.Quantity > MaxLineQuantity {
+			return apperr.New(apperr.BadInput, "quantity must be between 1 and %d", MaxLineQuantity)
+		}
+	}
+	return nil
+}
+
+// sortedByProduct returns the items ordered by product ID without changing
+// the caller's slice.
+func sortedByProduct(items []*model.OrderItemInput) []*model.OrderItemInput {
+	out := slices.Clone(items)
+	slices.SortStableFunc(out, func(a, b *model.OrderItemInput) int {
+		if len(a.ProductID) != len(b.ProductID) { // numeric IDs: shorter is smaller
+			return len(a.ProductID) - len(b.ProductID)
+		}
+		return strings.Compare(a.ProductID, b.ProductID)
+	})
+	return out
+}
+
+// validPrice converts an API price to exact cents. Prices must be positive
+// and have at most two decimals; 19.999 is rejected, not silently rounded.
+func validPrice(f float64) (money.Cents, error) {
+	c, err := money.FromFloat(f)
+	if err != nil {
+		return 0, apperr.New(apperr.BadInput, "price: %v", err)
+	}
+	if c == 0 {
+		return 0, apperr.New(apperr.BadInput, "price must be greater than 0")
+	}
+	return c, nil
+}
+
+func validStock(n int32) error {
+	if n < 0 || n > MaxStock {
+		return apperr.New(apperr.BadInput, "stock quantity must be between 0 and %d", MaxStock)
+	}
+	return nil
 }

@@ -4,6 +4,8 @@ import type { FormEvent, ChangeEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
 
+import { priceError, stockError } from './cartUtils'
+
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 const PRODUCTS_QUERY = gqlCore`
@@ -120,7 +122,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [filterCategoryId, setFilterCategoryId] = useState('')
   const [page, setPage] = useState(0)
 
-  const { data, loading, error, refetch } = useQuery(PRODUCTS_QUERY, {
+  const { data, loading, error, refetch } = useQuery<{ products: Product[] }>(PRODUCTS_QUERY, {
     variables: {
       storeId,
       search: searchText || null,
@@ -134,7 +136,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [deleteProduct] = useMutation(DELETE_PRODUCT_MUTATION)
   const [generateDescription, { loading: generating }] = useMutation(GENERATE_DESCRIPTION_MUTATION)
 
-  const { data: categoryData, refetch: refetchCategories } = useQuery(CATEGORIES_QUERY, {
+  const { data: categoryData, refetch: refetchCategories } = useQuery<{ categories: Category[] }>(CATEGORIES_QUERY, {
     variables: { storeId },
   })
   const [createCategory] = useMutation(CREATE_CATEGORY_MUTATION)
@@ -154,6 +156,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [weightGrams, setWeightGrams] = useState('')
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
 
   if (loading) return <p>Loading products...</p>
   if (error) return <p style={{ color: 'red' }}>Error: {error.message}</p>
@@ -244,34 +247,47 @@ function ProductManager({ storeId }: ProductManagerProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (editingId) {
-      await updateProduct({
-        variables: {
-          id: editingId,
-          name,
-          slug,
-          description,
-          price: parseFloat(price),
-          stockQuantity: parseInt(stockQuantity),
-          categoryId: categoryId || null,
-          imageUrl: imageUrl || null,
-          weightGrams: weightGrams ? parseInt(weightGrams) : null,
-        },
-      })
-    } else {
-      await createProduct({
-        variables: {
-          storeId,
-          name,
-          slug,
-          description,
-          price: parseFloat(price),
-          stockQuantity: parseInt(stockQuantity),
-          categoryId: categoryId || null,
-          imageUrl: imageUrl || null,
-          weightGrams: weightGrams ? parseInt(weightGrams) : null,
-        },
-      })
+    setFormError(null)
+    const invalid = priceError(price) ?? stockError(stockQuantity)
+    if (invalid) {
+      setFormError(invalid)
+      return
+    }
+    try {
+      if (editingId) {
+        await updateProduct({
+          variables: {
+            id: editingId,
+            name,
+            slug,
+            description,
+            price: parseFloat(price),
+            stockQuantity: parseInt(stockQuantity),
+            categoryId: categoryId || null,
+            imageUrl: imageUrl || null,
+            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+          },
+        })
+      } else {
+        await createProduct({
+          variables: {
+            storeId,
+            name,
+            slug,
+            description,
+            price: parseFloat(price),
+            stockQuantity: parseInt(stockQuantity),
+            categoryId: categoryId || null,
+            imageUrl: imageUrl || null,
+            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+          },
+        })
+      }
+    } catch (err) {
+      // Show the server's reason (e.g. "a product with this slug already
+      // exists in your store") instead of failing silently.
+      setFormError(err instanceof Error ? err.message : 'Could not save the product')
+      return
     }
     resetForm()
     refetch()
@@ -432,6 +448,8 @@ function ProductManager({ storeId }: ProductManagerProps) {
               <input
                 type="number"
                 step="0.01"
+                min="0.01"
+                aria-label="Price"
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 required
@@ -443,6 +461,9 @@ function ProductManager({ storeId }: ProductManagerProps) {
               <br />
               <input
                 type="number"
+                min="0"
+                step="1"
+                aria-label="Stock quantity"
                 value={stockQuantity}
                 onChange={(e) => setStockQuantity(e.target.value)}
                 required
@@ -500,6 +521,9 @@ function ProductManager({ storeId }: ProductManagerProps) {
             </div>
           )}
 
+          {formError && (
+            <p role="alert" style={{ color: 'var(--color-error)', marginTop: '12px' }}>{formError}</p>
+          )}
           <div style={{ marginTop: '16px' }}>
             <button type="submit">{editingId ? 'Save Changes' : 'Add Product'}</button>
             {editingId && (

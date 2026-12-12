@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { Order } from './apiTypes'
 
 const MY_ORDERS_QUERY = gql`
   query MyOrders {
@@ -28,7 +29,7 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
 const STATUS_OPTIONS = ['pending', 'paid', 'shipped', 'cancelled']
 
 function OrderList() {
-  const { data, loading, error, refetch } = useQuery(MY_ORDERS_QUERY)
+  const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY)
   const [updateOrderStatus] = useMutation(UPDATE_ORDER_STATUS_MUTATION)
 
   if (loading) return <p>Loading orders...</p>

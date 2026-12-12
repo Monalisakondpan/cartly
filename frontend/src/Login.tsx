@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import type { AuthResult } from './apiTypes'
 import { useNavigate, Link } from 'react-router-dom'
 import BackButton from './BackButton'
 
@@ -41,7 +42,7 @@ function Login({ onLoginSuccess }: LoginProps) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [login, { loading, error }] = useMutation(LOGIN_MUTATION)
+  const [login, { loading, error }] = useMutation<{ login: AuthResult }>(LOGIN_MUTATION)
   const [loginCustomer, { loading: loadingCustomer, error: customerError }] = useMutation(LOGIN_CUSTOMER_MUTATION)
   const navigate = useNavigate()
 
@@ -49,6 +50,7 @@ function Login({ onLoginSuccess }: LoginProps) {
     e.preventDefault()
     try {
       const result = await login({ variables: { email, password } })
+      if (!result.data) return
       const token = result.data.login.token
       const refreshToken = result.data.login.refreshToken
       localStorage.setItem('refreshToken', refreshToken)

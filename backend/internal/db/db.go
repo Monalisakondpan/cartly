@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"net/url"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/rs/zerolog/log"
@@ -23,14 +24,45 @@ func ConnString(cfg *config.Config) string {
 	return u.String()
 }
 
+// Pool limits. Bounded connections protect Postgres from being overwhelmed,
+// and statement_timeout stops a runaway query from holding a connection.
+const (
+	maxConns         = 20
+	connectTimeout   = 5 * time.Second
+	maxConnLifetime  = time.Hour
+	maxConnIdleTime  = 15 * time.Minute
+	statementTimeout = "30s"
+)
+
+// PoolConfig builds the pool configuration with the limits above.
+func PoolConfig(cfg *config.Config) (*pgxpool.Config, error) {
+	pc, err := pgxpool.ParseConfig(ConnString(cfg))
+	if err != nil {
+		return nil, err
+	}
+	pc.MaxConns = maxConns
+	pc.MaxConnLifetime = maxConnLifetime
+	pc.MaxConnIdleTime = maxConnIdleTime
+	pc.ConnConfig.ConnectTimeout = connectTimeout
+	pc.ConnConfig.RuntimeParams["statement_timeout"] = statementTimeout
+	return pc, nil
+}
+
 func Connect(cfg *config.Config) *pgxpool.Pool {
-	pool, err := pgxpool.New(context.Background(), ConnString(cfg))
+	pc, err := PoolConfig(cfg)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Invalid database configuration")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := pgxpool.NewWithConfig(ctx, pc)
 	if err != nil {
 		log.Fatal().Err(err).Msg("Unable to create connection pool")
 	}
-	if err := pool.Ping(context.Background()); err != nil {
+	if err := pool.Ping(ctx); err != nil {
 		log.Fatal().Err(err).Msg("Unable to ping database")
 	}
-	log.Info().Str("host", cfg.DBHost).Str("database", cfg.DBName).Str("sslmode", cfg.DBSSLMode).Msg("Connected to database successfully")
+	log.Info().Str("host", cfg.DBHost).Str("database", cfg.DBName).Str("sslmode", cfg.DBSSLMode).
+		Int32("max_conns", pc.MaxConns).Msg("Connected to database successfully")
 	return pool
 }
