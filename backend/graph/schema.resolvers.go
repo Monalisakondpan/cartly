@@ -395,26 +395,11 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
 	}
 
-	if input.IdempotencyKey != nil && *input.IdempotencyKey != "" {
-		var existing model.Order
-		err := r.DB.QueryRow(ctx,
-			`SELECT id, store_id, customer_id, status, total FROM orders WHERE idempotency_key = $1`,
-			*input.IdempotencyKey,
-		).Scan(&existing.ID, &existing.StoreID, &existing.CustomerID, &existing.Status, &existing.Total)
-		if err == nil {
-			itemRows, err := r.DB.Query(ctx,
-				`SELECT id, product_id, quantity, price_at_purchase FROM order_items WHERE order_id = $1`,
-				existing.ID,
-			)
-			if err == nil {
-				defer itemRows.Close()
-				for itemRows.Next() {
-					var oi model.OrderItem
-					itemRows.Scan(&oi.ID, &oi.ProductID, &oi.Quantity, &oi.PriceAtPurchase)
-					existing.Items = append(existing.Items, &oi)
-				}
-			}
-			return &existing, nil
+	hasKey := input.IdempotencyKey != nil && *input.IdempotencyKey != ""
+	if hasKey {
+		existing, err := findOrderByIdempotencyKey(ctx, r.DB, user.UserID, *input.IdempotencyKey)
+		if err != nil || existing != nil {
+			return existing, err
 		}
 	}
 
@@ -488,6 +473,20 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		 RETURNING id, store_id, customer_id, status, total`,
 		input.StoreID, user.UserID, total.String(), input.IdempotencyKey,
 	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
+	if hasKey && isDuplicateIdempotencyKey(err) {
+		// The same checkout was submitted twice at once and the other request
+		// won. Undo this attempt (including its stock changes) and return the
+		// order that was placed, if it is this customer's.
+		tx.Rollback(ctx)
+		existing, ferr := findOrderByIdempotencyKey(ctx, r.DB, user.UserID, *input.IdempotencyKey)
+		if ferr != nil {
+			return nil, ferr
+		}
+		if existing == nil {
+			return nil, err // key belongs to someone else: CONFLICT via the presenter
+		}
+		return existing, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1029,7 +1028,7 @@ func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
 	}
 	defer rows.Close()
 
-	var orders []*model.Order
+	orders := []*model.Order{}
 	for rows.Next() {
 		var o model.Order
 		if err := rows.Scan(&o.ID, &o.StoreID, &o.CustomerID, &o.Status, &o.Total); err != nil {
@@ -1037,26 +1036,14 @@ func (r *queryResolver) MyOrders(ctx context.Context) ([]*model.Order, error) {
 		}
 		orders = append(orders, &o)
 	}
-
-	for _, o := range orders {
-		itemRows, err := r.DB.Query(ctx,
-			`SELECT id, product_id, quantity, price_at_purchase FROM order_items WHERE order_id = $1`,
-			o.ID,
-		)
-		if err != nil {
-			return nil, err
-		}
-		for itemRows.Next() {
-			var oi model.OrderItem
-			if err := itemRows.Scan(&oi.ID, &oi.ProductID, &oi.Quantity, &oi.PriceAtPurchase); err != nil {
-				itemRows.Close()
-				return nil, err
-			}
-			o.Items = append(o.Items, &oi)
-		}
-		itemRows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
+	rows.Close()
 
+	if err := loadOrderItems(ctx, r.DB, orders); err != nil {
+		return nil, err
+	}
 	return orders, nil
 }
 
@@ -1099,20 +1086,14 @@ func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats
 		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
 	}
 
+	// One round trip instead of four.
 	var stats model.PlatformStats
-	err := r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM stores`).Scan(&stats.TotalStores)
-	if err != nil {
-		return nil, err
-	}
-	err = r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM users WHERE role = 'owner'`).Scan(&stats.TotalOwners)
-	if err != nil {
-		return nil, err
-	}
-	err = r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM customers`).Scan(&stats.TotalCustomers)
-	if err != nil {
-		return nil, err
-	}
-	err = r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM orders`).Scan(&stats.TotalOrders)
+	err := r.DB.QueryRow(ctx, `SELECT
+		(SELECT COUNT(*) FROM stores),
+		(SELECT COUNT(*) FROM users WHERE role = 'owner'),
+		(SELECT COUNT(*) FROM customers),
+		(SELECT COUNT(*) FROM orders)`,
+	).Scan(&stats.TotalStores, &stats.TotalOwners, &stats.TotalCustomers, &stats.TotalOrders)
 	if err != nil {
 		return nil, err
 	}
