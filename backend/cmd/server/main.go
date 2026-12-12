@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/99designs/gqlgen/graphql/handler"
 	"github.com/99designs/gqlgen/graphql/handler/extension"
@@ -50,12 +51,22 @@ func main() {
 		port = defaultPort
 	}
 
+	// CORS_ORIGINS is a comma-separated list of allowed browser origins.
+	allowedOrigins := map[string]bool{}
+	originList := os.Getenv("CORS_ORIGINS")
+	if originList == "" {
+		originList = "http://localhost:5173"
+	}
+	for _, o := range strings.Split(originList, ",") {
+		allowedOrigins[strings.TrimSpace(o)] = true
+	}
+
 	corsHandler := cors.New(cors.Options{
 		AllowOriginFunc: func(origin string) bool {
 			if origin == "" {
 				return true
 			}
-			return origin == "http://localhost:5173"
+			return allowedOrigins[origin]
 		},
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
 		AllowedHeaders:   []string{"Content-Type", "Authorization"},

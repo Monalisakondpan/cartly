@@ -1,3 +1,4 @@
+import { API_URL } from './config'
 import { useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
@@ -192,7 +193,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
     formData.append('file', file)
 
     try {
-      const response = await fetch('http://localhost:8080/upload', {
+      const response = await fetch(`${API_URL}/upload`, {
         method: 'POST',
         body: formData,
       })
