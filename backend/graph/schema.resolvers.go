@@ -70,6 +70,9 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 
 // Register is the resolver for the register field.
 func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInput) (*model.AuthUser, error) {
+	if err := email.ValidAddress(input.Email); err != nil {
+		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
+	}
 	if err := auth.ValidatePassword(input.Password); err != nil {
 		return nil, err
 	}
@@ -88,12 +91,7 @@ func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInp
 		return nil, err
 	}
 
-	go func() {
-		subject, body := email.WelcomeEmail(input.FirstName)
-		if err := email.Send(r.Config.SMTPEmail, r.Config.SMTPPassword, user.Email, subject, body); err != nil {
-			fmt.Println("failed to send welcome email:", err)
-		}
-	}()
+	r.Mailer.SendAsync(user.Email, r.Mailer.Welcome(input.FirstName, "/login"), "welcome")
 
 	return &user, nil
 }
@@ -301,6 +299,9 @@ func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCa
 
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
+	if err := email.ValidAddress(input.Email); err != nil {
+		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
+	}
 	if err := auth.ValidatePassword(input.Password); err != nil {
 		return nil, err
 	}
@@ -342,12 +343,7 @@ func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.Reg
 		return nil, err
 	}
 
-	go func() {
-		subject, body := email.WelcomeEmail(input.FullName)
-		if err := email.Send(r.Config.SMTPEmail, r.Config.SMTPPassword, customer.Email, subject, body); err != nil {
-			fmt.Println("failed to send welcome email:", err)
-		}
-	}()
+	r.Mailer.SendAsync(customer.Email, r.Mailer.Welcome(input.FullName, "/login"), "welcome")
 
 	return &model.CustomerAuthPayload{
 		Token:        token,
@@ -511,12 +507,7 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 
 	var customerEmail, customerName string
 	if emailErr := r.DB.QueryRow(ctx, `SELECT email, full_name FROM customers WHERE id = $1`, user.UserID).Scan(&customerEmail, &customerName); emailErr == nil {
-		go func() {
-			subject, body := email.OrderConfirmationEmail(customerName, order.ID, order.Total)
-			if err := email.Send(r.Config.SMTPEmail, r.Config.SMTPPassword, customerEmail, subject, body); err != nil {
-				fmt.Println("failed to send order confirmation email:", err)
-			}
-		}()
+		r.Mailer.SendAsync(customerEmail, email.OrderConfirmation(customerName, order.ID, total.String()), "order_confirmation")
 	}
 
 	return &order, nil
@@ -802,12 +793,7 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 
 	resetLink := fmt.Sprintf("%s/reset-password?token=%s&role=%s",
 		r.Config.FrontendURL, url.QueryEscape(resetToken), url.QueryEscape(role))
-	go func() {
-		subject, body := email.PasswordResetEmail(resetLink)
-		if err := email.Send(r.Config.SMTPEmail, r.Config.SMTPPassword, emailAddress, subject, body); err != nil {
-			zlog.Error().Err(err).Str("subject_id", subjectID).Msg("failed to send password reset email")
-		}
-	}()
+	r.Mailer.SendAsync(emailAddress, email.PasswordReset(resetLink), "password_reset")
 
 	return true, nil
 }

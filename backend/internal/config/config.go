@@ -27,6 +27,8 @@ type Config struct {
 	DBSSLMode     string
 	JWTSecret     string
 	GroqAPIKey    string
+	SMTPHost      string
+	SMTPPort      string
 	SMTPEmail     string
 	SMTPPassword  string
 	UploadBaseURL string
@@ -81,6 +83,8 @@ func Load() (*Config, error) {
 		DBSSLMode:      env("DB_SSLMODE", "disable"),
 		JWTSecret:      os.Getenv("JWT_SECRET"),
 		GroqAPIKey:     os.Getenv("GROQ_API_KEY"),
+		SMTPHost:       env("SMTP_HOST", "smtp.gmail.com"),
+		SMTPPort:       env("SMTP_PORT", "587"),
 		SMTPEmail:      os.Getenv("SMTP_EMAIL"),
 		SMTPPassword:   os.Getenv("SMTP_PASSWORD"),
 		UploadBaseURL:  env("UPLOAD_BASE_URL", "http://localhost:8080"),

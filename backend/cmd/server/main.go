@@ -18,6 +18,7 @@ import (
 	"cartly/backend/internal/auth"
 	"cartly/backend/internal/config"
 	"cartly/backend/internal/db"
+	"cartly/backend/internal/email"
 	"cartly/backend/internal/health"
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
@@ -113,7 +114,14 @@ func run() error {
 // newRouter wires every route. It uses its own mux rather than
 // http.DefaultServeMux, which any imported package could add routes to.
 func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) http.Handler {
-	resolver := &graph.Resolver{DB: pool, Config: cfg}
+	mailer := email.NewSender(email.Config{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
+		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
+	})
+	if !mailer.Enabled() {
+		zlog.Warn().Msg("SMTP_EMAIL/SMTP_PASSWORD not set: emails will not be sent")
+	}
+	resolver := &graph.Resolver{DB: pool, Config: cfg, Mailer: mailer}
 	srv := graph.NewServer(resolver, cfg.IsProduction())
 
 	corsHandler := cors.New(cors.Options{

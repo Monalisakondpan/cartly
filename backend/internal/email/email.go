@@ -1,98 +1,244 @@
+// Package email sends Cartly's transactional emails.
+//
+// Messages are built from html/template, which escapes everything users
+// typed (names, links), so a name like <a href="evil">Verify</a> shows as
+// text instead of becoming a phishing link sent from Cartly's address.
+// Recipient addresses are validated so a line break cannot add headers such
+// as Bcc. Sending has timeouts and retries, runs in the background with a
+// cap on concurrent sends, and is skipped when SMTP is not configured.
 package email
 
 import (
 	"bytes"
-	"encoding/base64"
+	"context"
+	"crypto/tls"
+	_ "embed"
+	"errors"
 	"fmt"
 	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	"net"
+	"net/mail"
 	"net/smtp"
-	"os"
+	"net/textproto"
+	"strings"
+	"time"
+
+	zlog "github.com/rs/zerolog/log"
 )
 
-const smtpHost = "smtp.gmail.com"
-const smtpPort = "587"
-const logoPath = "../frontend/public/logo.jpg"
+//go:embed logo.jpg
+var logo []byte
 
-func Send(fromEmail, fromPassword, toEmail, subject, body string) error {
-	auth := smtp.PlainAuth("", fromEmail, fromPassword, smtpHost)
+// Config holds the SMTP settings and the website address used in links.
+type Config struct {
+	Host        string // e.g. smtp.gmail.com
+	Port        string // 587 (STARTTLS)
+	Username    string // also the From address
+	Password    string
+	FrontendURL string
+}
 
-	logoBytes, err := os.ReadFile(logoPath)
-	if err != nil {
-		msg := []byte(fmt.Sprintf(
-			"From: Cartly <%s>\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n%s\r\n",
-			fromEmail, toEmail, subject, body,
-		))
-		return smtp.SendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{toEmail}, msg)
+// Message is a rendered email.
+type Message struct {
+	Subject string
+	HTML    string
+}
+
+// sendFunc delivers raw bytes; replaced in tests.
+type sendFunc func(ctx context.Context, cfg Config, to string, raw []byte) error
+
+// Sender sends emails. A nil *Sender or one without credentials sends
+// nothing, so tests and local setups need no SMTP server.
+type Sender struct {
+	cfg      Config
+	send     sendFunc
+	attempts int
+	backoff  time.Duration
+	timeout  time.Duration
+	slots    chan struct{}
+}
+
+func NewSender(cfg Config) *Sender {
+	return &Sender{
+		cfg:      cfg,
+		send:     smtpSend,
+		attempts: 3,
+		backoff:  2 * time.Second,
+		timeout:  15 * time.Second,
+		slots:    make(chan struct{}, 10),
 	}
-
-	boundary := "cartly-boundary-42"
-	encodedLogo := base64.StdEncoding.EncodeToString(logoBytes)
-	encodedSubject := mime.QEncoding.Encode("UTF-8", subject)
-
-	var buf bytes.Buffer
-	buf.WriteString(fmt.Sprintf("From: Cartly <%s>\r\n", fromEmail))
-	buf.WriteString(fmt.Sprintf("To: %s\r\n", toEmail))
-	buf.WriteString(fmt.Sprintf("Subject: %s\r\n", encodedSubject))
-	buf.WriteString("MIME-Version: 1.0\r\n")
-	buf.WriteString(fmt.Sprintf("Content-Type: multipart/related; boundary=\"%s\"\r\n\r\n", boundary))
-
-	buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-	buf.WriteString("Content-Type: text/html; charset=UTF-8\r\n\r\n")
-	buf.WriteString(fmt.Sprintf(`<div style="text-align:center; margin-bottom:16px;"><img src="cid:cartlylogo" alt="Cartly" style="height:48px; border-radius:6px;" /></div>%s`, body))
-	buf.WriteString("\r\n\r\n")
-
-	buf.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-	buf.WriteString("Content-Type: image/jpeg\r\n")
-	buf.WriteString("Content-Transfer-Encoding: base64\r\n")
-	buf.WriteString("Content-ID: <cartlylogo>\r\n")
-	buf.WriteString("Content-Disposition: inline\r\n\r\n")
-	buf.WriteString(encodedLogo)
-	buf.WriteString("\r\n\r\n")
-
-	buf.WriteString(fmt.Sprintf("--%s--", boundary))
-
-	return smtp.SendMail(smtpHost+":"+smtpPort, auth, fromEmail, []string{toEmail}, buf.Bytes())
 }
 
-func WelcomeEmail(name string) (subject string, body string) {
-	subject = "Welcome to Cartly!"
-	body = fmt.Sprintf(`
-		<div style="font-family: sans-serif; max-width: 500px;">
-			<h2 style="color: #163832;">Welcome to Cartly, %s!</h2>
-			<p>Your account has been created successfully. You're all set to get started.</p>
-			<p style="text-align:center; margin: 24px 0;">
-				<a href="http://localhost:5173/login" style="background:#163832; color:#fff; padding:10px 24px; text-decoration:none; border-radius:6px; display:inline-block;">Get Started</a>
-			</p>
-			<p style="color: #888; font-size: 13px;">If you didn't create this account, you can safely ignore this email.</p>
-		</div>
-	`, name)
-	return subject, body
+// Enabled reports whether SMTP credentials are configured.
+func (s *Sender) Enabled() bool {
+	return s != nil && s.cfg.Username != "" && s.cfg.Password != "" && s.cfg.Host != ""
 }
 
-func OrderConfirmationEmail(customerName string, orderID string, total float64) (subject string, body string) {
-	subject = fmt.Sprintf("Order Confirmation - #%s", orderID)
-	body = fmt.Sprintf(`
-		<div style="font-family: sans-serif; max-width: 500px;">
-			<h2 style="color: #163832;">Thanks for your order, %s!</h2>
-			<p>Your order <strong>#%s</strong> has been placed successfully.</p>
-			<p><strong>Total: $%.2f</strong></p>
-			<p>We'll notify you once your order status changes.</p>
-		</div>
-	`, customerName, orderID, total)
-	return subject, body
+// ValidAddress checks that addr is one plain email address with no line
+// breaks or display name.
+func ValidAddress(addr string) error {
+	if strings.ContainsAny(addr, "\r\n") {
+		return errors.New("email address contains a line break")
+	}
+	a, err := mail.ParseAddress(addr)
+	if err != nil || a.Address != addr || a.Name != "" {
+		return errors.New("email address is not valid")
+	}
+	return nil
 }
 
-func PasswordResetEmail(resetLink string) (subject string, body string) {
-	subject = "Reset Your Cartly Password"
-	body = fmt.Sprintf(`
-		<div style="font-family: sans-serif; max-width: 500px;">
-			<h2 style="color: #163832;">Reset Your Password</h2>
-			<p>We received a request to reset your password. Click the button below to choose a new one.</p>
-			<p style="text-align:center; margin: 24px 0;">
-				<a href="%s" style="background:#163832; color:#fff; padding:10px 24px; text-decoration:none; border-radius:6px; display:inline-block;">Reset Password</a>
-			</p>
-			<p style="color: #888; font-size: 13px;">This link will expire in 1 hour. If you didn't request this, you can safely ignore this email.</p>
-		</div>
-	`, resetLink)
-	return subject, body
+// Send delivers msg, retrying temporary failures with a growing delay.
+// Permanent failures (bad address, rejected login) are not retried.
+func (s *Sender) Send(ctx context.Context, to string, msg Message) error {
+	if !s.Enabled() {
+		return nil
+	}
+	if err := ValidAddress(to); err != nil {
+		return err
+	}
+	raw, err := build(s.cfg.Username, to, msg)
+	if err != nil {
+		return err
+	}
+	var lastErr error
+	for attempt := 1; attempt <= s.attempts; attempt++ {
+		actx, cancel := context.WithTimeout(ctx, s.timeout)
+		lastErr = s.send(actx, s.cfg, to, raw)
+		cancel()
+		if lastErr == nil || !temporary(lastErr) || attempt == s.attempts {
+			break
+		}
+		select {
+		case <-time.After(s.backoff * time.Duration(1<<(attempt-1))):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return lastErr
+}
+
+// SendAsync sends in the background so a slow mail server never delays the
+// user's request. At most 10 sends run at once; beyond that the email is
+// dropped and logged rather than piling up goroutines.
+func (s *Sender) SendAsync(to string, msg Message, kind string) {
+	if !s.Enabled() {
+		return
+	}
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		zlog.Warn().Str("kind", kind).Msg("email queue full, email not sent")
+		return
+	}
+	go func() {
+		defer func() { <-s.slots }()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := s.Send(ctx, to, msg); err != nil {
+			zlog.Error().Err(err).Str("kind", kind).Msg("failed to send email")
+			return
+		}
+		zlog.Info().Str("kind", kind).Msg("email sent")
+	}()
+}
+
+// temporary reports whether a failure is worth retrying: network errors
+// and SMTP 4xx replies. 5xx replies (bad login, rejected address) are final.
+func temporary(err error) bool {
+	var tp *textproto.Error
+	if errors.As(err, &tp) {
+		return tp.Code >= 400 && tp.Code < 500
+	}
+	var ne net.Error
+	return errors.As(err, &ne) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// build creates a multipart/related message: quoted-printable HTML plus the
+// logo, with a random MIME boundary.
+func build(from, to string, msg Message) ([]byte, error) {
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+
+	hh := textproto.MIMEHeader{}
+	hh.Set("Content-Type", "text/html; charset=UTF-8")
+	hh.Set("Content-Transfer-Encoding", "quoted-printable")
+	part, err := mw.CreatePart(hh)
+	if err != nil {
+		return nil, err
+	}
+	qp := quotedprintable.NewWriter(part)
+	if _, err := qp.Write([]byte(msg.HTML)); err != nil {
+		return nil, err
+	}
+	qp.Close()
+
+	ih := textproto.MIMEHeader{}
+	ih.Set("Content-Type", "image/jpeg")
+	ih.Set("Content-Transfer-Encoding", "base64")
+	ih.Set("Content-ID", "<cartlylogo>")
+	ih.Set("Content-Disposition", "inline")
+	part, err = mw.CreatePart(ih)
+	if err != nil {
+		return nil, err
+	}
+	writeBase64Lines(part, logo)
+	mw.Close()
+
+	var out bytes.Buffer
+	fmt.Fprintf(&out, "From: Cartly <%s>\r\n", from)
+	fmt.Fprintf(&out, "To: %s\r\n", to)
+	fmt.Fprintf(&out, "Subject: %s\r\n", mime.QEncoding.Encode("UTF-8", msg.Subject))
+	fmt.Fprintf(&out, "Date: %s\r\n", time.Now().Format(time.RFC1123Z))
+	out.WriteString("MIME-Version: 1.0\r\n")
+	fmt.Fprintf(&out, "Content-Type: multipart/related; boundary=%q\r\n\r\n", mw.Boundary())
+	out.Write(body.Bytes())
+	return out.Bytes(), nil
+}
+
+// smtpSend delivers over STARTTLS with a deadline on the whole exchange.
+// net/smtp.SendMail has no timeout, so a stuck server used to hang the
+// sending goroutine forever.
+func smtpSend(ctx context.Context, cfg Config, to string, raw []byte) error {
+	d := net.Dialer{}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(cfg.Host, cfg.Port))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		conn.SetDeadline(dl)
+	}
+	c, err := smtp.NewClient(conn, cfg.Host)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if ok, _ := c.Extension("STARTTLS"); !ok {
+		return errors.New("smtp server does not support STARTTLS; refusing to send the password in clear text")
+	}
+	if err := c.StartTLS(&tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
+		return err
+	}
+	if err := c.Auth(smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)); err != nil {
+		return err
+	}
+	if err := c.Mail(cfg.Username); err != nil {
+		return err
+	}
+	if err := c.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := c.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(raw); err != nil {
+		return err
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return c.Quit()
 }
