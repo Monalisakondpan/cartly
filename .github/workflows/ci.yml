@@ -52,6 +52,7 @@ jobs:
           psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/002_agent_proposals.sql
           psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/003_refresh_token_indexes.sql
           psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/004_password_reset_tokens.sql
+          psql -h localhost -U postgres -d cartly -v ON_ERROR_STOP=1 -f migrations/005_money_and_stock_checks.sql
           psql -h localhost -U postgres -d cartly -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
       - name: Run tests
         run: go test -race ./...

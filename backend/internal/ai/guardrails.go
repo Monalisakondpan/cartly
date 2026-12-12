@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"cartly/backend/internal/money"
 )
 
 const (
@@ -132,6 +134,9 @@ func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot) string {
 		price := *pl.Price
 		if price <= 0 || price > MaxPrice {
 			return fmt.Sprintf("proposed price %.2f out of range (0, %d]", price, MaxPrice)
+		}
+		if _, err := money.FromFloat(price); err != nil {
+			return fmt.Sprintf("proposed price %v is not a valid amount: %v", price, err)
 		}
 		p.ProposedPayload = mustJSON(pricePayload{Price: &price})
 

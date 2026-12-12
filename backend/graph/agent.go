@@ -12,6 +12,7 @@ import (
 	"cartly/backend/internal/ai"
 	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
+	"cartly/backend/internal/money"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/rs/zerolog/log"
@@ -264,8 +265,12 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 			res, err = tx.Exec(ctx, `UPDATE products SET description = $1 WHERE id = $2 AND store_id = $3`,
 				*change.Description, *productID, storeID)
 		case change.Price != nil:
+			price, perr := money.FromFloat(*change.Price)
+			if perr != nil || price == 0 {
+				return nil, apperr.New(apperr.BadInput, "proposal has an invalid price")
+			}
 			res, err = tx.Exec(ctx, `UPDATE products SET price = $1 WHERE id = $2 AND store_id = $3`,
-				*change.Price, *productID, storeID)
+				price.String(), *productID, storeID)
 		}
 		if err != nil {
 			return nil, err

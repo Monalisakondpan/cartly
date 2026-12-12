@@ -11,12 +11,14 @@ import (
 	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
 	"cartly/backend/internal/email"
+	"cartly/backend/internal/money"
 	"cartly/backend/internal/shipping"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
 
+	"github.com/jackc/pgx/v5"
 	zlog "github.com/rs/zerolog/log"
 )
 
@@ -42,13 +44,20 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 	if len(input.Slug) > 255 {
 		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
+	price, err := validPrice(input.Price)
+	if err != nil {
+		return nil, err
+	}
+	if err := validStock(input.StockQuantity); err != nil {
+		return nil, err
+	}
 
 	var product model.Product
 	err = r.DB.QueryRow(ctx,
 		`INSERT INTO products (store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams`,
-		input.StoreID, input.CategoryID, input.Name, input.Slug, input.Description, input.Price, input.StockQuantity, input.ImageURL, input.WeightGrams).Scan(
+		input.StoreID, input.CategoryID, input.Name, input.Slug, input.Description, price.String(), input.StockQuantity, input.ImageURL, input.WeightGrams).Scan(
 		&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams,
 	)
 	if err != nil {
@@ -197,6 +206,20 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 	if input.Slug != nil && len(*input.Slug) > 255 {
 		return nil, apperr.New(apperr.BadInput, "slug must be 255 characters or fewer")
 	}
+	var newPrice *string
+	if input.Price != nil {
+		price, err := validPrice(*input.Price)
+		if err != nil {
+			return nil, err
+		}
+		s := price.String()
+		newPrice = &s
+	}
+	if input.StockQuantity != nil {
+		if err := validStock(*input.StockQuantity); err != nil {
+			return nil, err
+		}
+	}
 
 	var product model.Product
 	err := r.DB.QueryRow(ctx,
@@ -214,7 +237,7 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 		   AND p.id = $9
 		   AND s.user_id = $10
 		 RETURNING p.id, p.store_id, p.category_id, p.name, p.slug, p.description, p.price, p.stock_quantity, p.image_url, p.weight_grams`,
-		input.Name, input.CategoryID, input.Slug, input.Description, input.Price, input.StockQuantity, input.ImageURL, input.WeightGrams, id, user.UserID,
+		input.Name, input.CategoryID, input.Slug, input.Description, newPrice, input.StockQuantity, input.ImageURL, input.WeightGrams, id, user.UserID,
 	).Scan(&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams)
 	if err != nil {
 		return nil, apperr.New(apperr.NotFound, "product not found or unauthorized")
@@ -401,42 +424,61 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 	}
 	defer tx.Rollback(ctx)
 
-	var total float64
+	if err := validOrderItems(input.Items); err != nil {
+		return nil, err
+	}
+
 	type lineItem struct {
 		productID string
 		quantity  int32
-		price     float64
+		price     money.Cents
 	}
 	var lineItems []lineItem
+	var total money.Cents
 
-	for _, item := range input.Items {
-		var price float64
-		var stock int32
+	// Lock rows in a fixed order (by product ID) so two orders for the same
+	// products can never deadlock waiting on each other.
+	for _, item := range sortedByProduct(input.Items) {
+		// Check and decrement stock in one statement. The row lock makes
+		// concurrent orders for the last item queue up: the first succeeds,
+		// the next sees stock 0 and fails, so stock can never go negative.
+		var priceText string
 		err := tx.QueryRow(ctx,
-			`SELECT price, stock_quantity FROM products WHERE id = $1 AND store_id = $2`,
-			item.ProductID, input.StoreID,
-		).Scan(&price, &stock)
-		if err != nil {
-			return nil, apperr.New(apperr.NotFound, "product not found: %s", item.ProductID)
-		}
-		if item.Quantity > stock {
+			`UPDATE products SET stock_quantity = stock_quantity - $1
+			 WHERE id = $2 AND store_id = $3 AND stock_quantity >= $1
+			 RETURNING price::text`,
+			item.Quantity, item.ProductID, input.StoreID,
+		).Scan(&priceText)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var stock int32
+			err := tx.QueryRow(ctx,
+				`SELECT stock_quantity FROM products WHERE id = $1 AND store_id = $2`,
+				item.ProductID, input.StoreID,
+			).Scan(&stock)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, apperr.New(apperr.NotFound, "product not found: %s", item.ProductID)
+			}
+			if err != nil {
+				return nil, err
+			}
 			return nil, apperr.New(apperr.Conflict, "insufficient stock for product %s: requested %d, available %d", item.ProductID, item.Quantity, stock)
 		}
-
-		_, err = tx.Exec(ctx,
-			`UPDATE products SET stock_quantity = stock_quantity - $1 WHERE id = $2`,
-			item.Quantity, item.ProductID,
-		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to update stock for product %s: %w", item.ProductID, err)
 		}
 
-		lineItems = append(lineItems, lineItem{
-			productID: item.ProductID,
-			quantity:  item.Quantity,
-			price:     price,
-		})
-		total += price * float64(item.Quantity)
+		price, err := money.Parse(priceText)
+		if err != nil {
+			return nil, fmt.Errorf("product %s has an unreadable price %q: %w", item.ProductID, priceText, err)
+		}
+		line, err := price.Mul(int64(item.Quantity))
+		if err == nil {
+			total, err = total.Add(line)
+		}
+		if err != nil {
+			return nil, apperr.New(apperr.BadInput, "order total is too large")
+		}
+		lineItems = append(lineItems, lineItem{productID: item.ProductID, quantity: item.Quantity, price: price})
 	}
 
 	var order model.Order
@@ -444,7 +486,7 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key)
 		 VALUES ($1, $2, 'pending', $3, $4)
 		 RETURNING id, store_id, customer_id, status, total`,
-		input.StoreID, user.UserID, total, input.IdempotencyKey,
+		input.StoreID, user.UserID, total.String(), input.IdempotencyKey,
 	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
 	if err != nil {
 		return nil, err
@@ -456,7 +498,7 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 			`INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase)
 			 VALUES ($1, $2, $3, $4)
 			 RETURNING id, product_id, quantity, price_at_purchase`,
-			order.ID, li.productID, li.quantity, li.price,
+			order.ID, li.productID, li.quantity, li.price.String(),
 		).Scan(&oi.ID, &oi.ProductID, &oi.Quantity, &oi.PriceAtPurchase)
 		if err != nil {
 			return nil, err
