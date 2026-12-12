@@ -21,6 +21,7 @@ const (
 	NotFound        Code = "NOT_FOUND"
 	Conflict        Code = "CONFLICT"
 	Unavailable     Code = "SERVICE_UNAVAILABLE"
+	TooManyRequests Code = "TOO_MANY_REQUESTS"
 	Internal        Code = "INTERNAL_SERVER_ERROR"
 )
 

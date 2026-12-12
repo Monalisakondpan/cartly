@@ -105,6 +105,9 @@ func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInp
 
 // Login is the resolver for the login field.
 func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*model.AuthPayload, error) {
+	if err := r.checkLoginLock(ctx, "owner", input.Email); err != nil {
+		return nil, err
+	}
 	var user model.AuthUser
 	var passwordHash string
 	err := r.DB.QueryRow(ctx,
@@ -112,11 +115,15 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 		input.Email,
 	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash)
 	if err != nil {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		burnPasswordCheck(input.Password)
+		r.recordLoginFailure(ctx, "owner", input.Email)
+		return nil, errInvalidLogin
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		r.recordLoginFailure(ctx, "owner", input.Email)
+		return nil, errInvalidLogin
 	}
+	r.clearLoginFailures(ctx, "owner", input.Email)
 	token, err := auth.GenerateToken(user.ID, user.Role, r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -372,6 +379,9 @@ func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.Reg
 
 // LoginCustomer is the resolver for the loginCustomer field.
 func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginCustomerInput) (*model.CustomerAuthPayload, error) {
+	if err := r.checkLoginLock(ctx, "customer", input.Email); err != nil {
+		return nil, err
+	}
 	var customer model.Customer
 	var passwordHash string
 	err := r.DB.QueryRow(ctx,
@@ -379,11 +389,15 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 		input.Email,
 	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash)
 	if err != nil {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		burnPasswordCheck(input.Password)
+		r.recordLoginFailure(ctx, "customer", input.Email)
+		return nil, errInvalidLogin
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		r.recordLoginFailure(ctx, "customer", input.Email)
+		return nil, errInvalidLogin
 	}
+	r.clearLoginFailures(ctx, "customer", input.Email)
 	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -620,6 +634,9 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 
 // LoginAdmin is the resolver for the loginAdmin field.
 func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdminInput) (*model.AdminAuthPayload, error) {
+	if err := r.checkLoginLock(ctx, "admin", input.Email); err != nil {
+		return nil, err
+	}
 	var admin model.Admin
 	var passwordHash string
 	err := r.DB.QueryRow(ctx,
@@ -627,11 +644,15 @@ func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdmi
 		input.Email,
 	).Scan(&admin.ID, &admin.Email, &passwordHash)
 	if err != nil {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		burnPasswordCheck(input.Password)
+		r.recordLoginFailure(ctx, "admin", input.Email)
+		return nil, errInvalidLogin
 	}
 	if !auth.CheckPassword(input.Password, passwordHash) {
-		return nil, apperr.New(apperr.Unauthenticated, "invalid email or password")
+		r.recordLoginFailure(ctx, "admin", input.Email)
+		return nil, errInvalidLogin
 	}
+	r.clearLoginFailures(ctx, "admin", input.Email)
 	token, err := auth.GenerateToken(admin.ID, "admin", r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -863,15 +884,20 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	}
 
 	// tableName comes from the fixed switch above, never from user input.
-	query := fmt.Sprintf(`UPDATE %s SET password_hash = $1 WHERE id = $2`, tableName)
-	res, err := tx.Exec(ctx, query, hashedPassword, subjectID)
+	query := fmt.Sprintf(`UPDATE %s SET password_hash = $1 WHERE id = $2 RETURNING email`, tableName)
+	var accountEmail string
+	err = tx.QueryRow(ctx, query, hashedPassword, subjectID).Scan(&accountEmail)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The account was deleted after the link was sent.
+		return false, auth.ErrInvalidResetToken
+	}
 	if err != nil {
 		zlog.Error().Err(err).Msg("reset password: could not update password")
 		return false, apperr.New(apperr.Unavailable, "could not reset your password, please try again")
 	}
-	if res.RowsAffected() != 1 {
-		// The account was deleted after the link was sent.
-		return false, auth.ErrInvalidResetToken
+	// A reset proves the owner controls the email, so a login lock is lifted.
+	if _, err := tx.Exec(ctx, `DELETE FROM login_attempts WHERE role = $1 AND email_hash = $2`, role, loginKey(accountEmail)); err != nil {
+		return false, err
 	}
 
 	// The old password may be known to someone else, so every existing
