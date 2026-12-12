@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"cartly/backend/internal/apperr"
+	"cartly/backend/internal/storage"
 )
 
 // removeProduct deletes a seller's product, or archives it when it has
@@ -78,4 +79,28 @@ func (r *Resolver) ownedProductStore(ctx context.Context, ownerID, productID str
 		return "", apperr.New(apperr.NotFound, "product not found or unauthorized")
 	}
 	return storeID, err
+}
+
+// checkImageURL accepts no image, the product's current image, or an image
+// uploaded to this server. Anything else, e.g. a link to another website,
+// is refused (see storage.IsUploadedImageURL).
+func (r *Resolver) checkImageURL(ctx context.Context, url *string, productID string) error {
+	if url == nil || *url == "" {
+		return nil
+	}
+	base := "http://localhost:8080"
+	if r.Config != nil && r.Config.UploadBaseURL != "" {
+		base = r.Config.UploadBaseURL
+	}
+	if storage.IsUploadedImageURL(base, *url) {
+		return nil
+	}
+	if productID != "" {
+		var current *string
+		if err := r.DB.QueryRow(ctx, `SELECT image_url FROM products WHERE id = $1`, productID).Scan(&current); err == nil &&
+			current != nil && *current == *url {
+			return nil // unchanged, e.g. an image saved before this rule existed
+		}
+	}
+	return apperr.New(apperr.BadInput, "product images must be uploaded with the image upload button")
 }

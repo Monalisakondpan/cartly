@@ -111,3 +111,32 @@ func TestSlugsAreValidatedEverywhere(t *testing.T) {
 		t.Errorf("name not trimmed: %q", p.Name)
 	}
 }
+
+func TestProductImageMustBeOurUpload(t *testing.T) {
+	f := newOrderFixture(t, "images")
+	mr := &mutationResolver{f.r}
+	owner := contextAsOwner(f.ownerID)
+	base := "http://localhost:8080"
+	if f.r.Config != nil && f.r.Config.UploadBaseURL != "" {
+		base = f.r.Config.UploadBaseURL
+	}
+	outside := "https://tracker.example/pixel.gif"
+	if _, err := mr.CreateProduct(owner, model.NewProduct{StoreID: f.storeID, Name: "A", Slug: "a", Price: 1, StockQuantity: 1, ImageURL: &outside}); err == nil {
+		t.Error("outside image accepted on create")
+	}
+	ours := base + "/uploads/0123456789abcdef0123456789abcdef.jpg"
+	p, err := mr.CreateProduct(owner, model.NewProduct{StoreID: f.storeID, Name: "B", Slug: "b", Price: 1, StockQuantity: 1, ImageURL: &ours})
+	if err != nil {
+		t.Fatalf("own upload rejected: %v", err)
+	}
+	if _, err := mr.UpdateProduct(owner, p.ID, model.UpdateProductInput{ImageURL: &outside}); err == nil {
+		t.Error("outside image accepted on update")
+	}
+	// An image saved before the rule existed can still be kept unchanged.
+	legacy := "https://old.example/photo.jpg"
+	f.r.DB.Exec(context.Background(), `UPDATE products SET image_url = $1 WHERE id = $2`, legacy, p.ID)
+	name := "B2"
+	if _, err := mr.UpdateProduct(owner, p.ID, model.UpdateProductInput{Name: &name, ImageURL: &legacy}); err != nil {
+		t.Errorf("unchanged legacy image blocked an edit: %v", err)
+	}
+}

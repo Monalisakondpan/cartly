@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"cartly/backend/internal/auth"
@@ -159,4 +160,18 @@ func NewFileServer() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		fs.ServeHTTP(w, r)
 	})
+}
+
+// uploadedName matches the names this handler gives files: 32 random hex
+// characters plus one of the allowed image extensions.
+var uploadedName = regexp.MustCompile(`^[0-9a-f]{32}\.(jpg|png|gif|webp)$`)
+
+// IsUploadedImageURL reports whether url points to an image this server
+// stored, under baseURL + "/uploads/". Product images must be one of ours:
+// an outside link would let a seller load tracking pixels or unsafe content
+// into every customer's browser.
+func IsUploadedImageURL(baseURL, url string) bool {
+	prefix := strings.TrimRight(baseURL, "/") + "/uploads/"
+	name, ok := strings.CutPrefix(url, prefix)
+	return ok && uploadedName.MatchString(name)
 }

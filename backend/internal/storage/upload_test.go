@@ -166,3 +166,25 @@ func TestFileServer_NoListingAndSafeHeaders(t *testing.T) {
 		t.Error("missing sandboxing CSP header")
 	}
 }
+
+func TestIsUploadedImageURL(t *testing.T) {
+	base := "https://api.cartly.dev"
+	good := base + "/uploads/0123456789abcdef0123456789abcdef.png"
+	if !IsUploadedImageURL(base, good) || !IsUploadedImageURL(base+"/", good) {
+		t.Errorf("own upload rejected: %s", good)
+	}
+	for _, bad := range []string{
+		"https://evil.example/pixel.png",
+		"https://api.cartly.dev.evil.example/uploads/0123456789abcdef0123456789abcdef.png",
+		base + "/uploads/../secret.png",
+		base + "/uploads/0123456789abcdef0123456789abcdef.svg",
+		base + "/uploads/0123456789abcdef0123456789abcdef.png?x=1",
+		base + "/uploads/sub/0123456789abcdef0123456789abcdef.png",
+		"javascript:alert(1)",
+		"http://api.cartly.dev/uploads/0123456789abcdef0123456789abcdef.png",
+	} {
+		if IsUploadedImageURL(base, bad) {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

@@ -54,6 +54,9 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 	if err := r.checkCategory(ctx, input.CategoryID, input.StoreID); err != nil {
 		return nil, err
 	}
+	if err := r.checkImageURL(ctx, input.ImageURL, ""); err != nil {
+		return nil, err
+	}
 
 	var product model.Product
 	err = r.DB.QueryRow(ctx,
@@ -237,6 +240,9 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 		if err := r.checkCategory(ctx, input.CategoryID, storeID); err != nil {
 			return nil, err
 		}
+	}
+	if err := r.checkImageURL(ctx, input.ImageURL, id); err != nil {
+		return nil, err
 	}
 
 	var product model.Product
