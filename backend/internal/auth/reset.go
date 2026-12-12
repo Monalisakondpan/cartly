@@ -4,11 +4,22 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
+
+// ResetTokenTTL is how long a password reset link stays valid.
+const ResetTokenTTL = time.Hour
+
+// ResetRequestCooldown limits how often a reset email can be sent to one
+// account, so the form can't be used to flood someone's inbox.
+const ResetRequestCooldown = time.Minute
+
+// ErrInvalidResetToken is deliberately the same for unknown, used and
+// expired links, so the response reveals nothing about the token.
+var ErrInvalidResetToken = errors.New("this reset link is invalid or has expired, please request a new one")
 
 func GenerateResetToken() (string, error) {
 	bytes := make([]byte, 32)
@@ -18,45 +29,48 @@ func GenerateResetToken() (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-func StoreResetToken(ctx context.Context, db *pgxpool.Pool, rawToken, subjectID, role string) error {
-	hashed := hashToken(rawToken)
-	expiresAt := time.Now().Add(1 * time.Hour)
+// RecentResetRequested reports whether a reset link was issued for this
+// account within ResetRequestCooldown.
+func RecentResetRequested(ctx context.Context, db DBTX, subjectID, role string) (bool, error) {
+	var recent bool
+	err := db.QueryRow(ctx,
+		`SELECT EXISTS (
+		   SELECT 1 FROM password_reset_tokens
+		   WHERE subject_id = $1 AND role = $2 AND created_at > NOW() - make_interval(secs => $3))`,
+		subjectID, role, ResetRequestCooldown.Seconds(),
+	).Scan(&recent)
+	return recent, err
+}
 
+// StoreResetToken saves a new reset link and invalidates any older unused
+// links for the same account, so only the newest email works.
+func StoreResetToken(ctx context.Context, db DBTX, rawToken, subjectID, role string) error {
+	if _, err := db.Exec(ctx,
+		`UPDATE password_reset_tokens SET used = true
+		 WHERE subject_id = $1 AND role = $2 AND used = false`,
+		subjectID, role); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx,
 		`INSERT INTO password_reset_tokens (token_hash, subject_id, role, expires_at)
 		 VALUES ($1, $2, $3, $4)`,
-		hashed, subjectID, role, expiresAt,
+		hashToken(rawToken), subjectID, role, time.Now().Add(ResetTokenTTL),
 	)
 	return err
 }
 
-func ValidateResetToken(ctx context.Context, db *pgxpool.Pool, rawToken string) (subjectID string, role string, err error) {
-	hashed := hashToken(rawToken)
-
-	var expiresAt time.Time
-	var used bool
-
+// ConsumeResetToken checks a reset link and marks it used in one atomic
+// statement. Two requests racing with the same link can't both pass: the
+// database lets exactly one UPDATE match "used = false".
+func ConsumeResetToken(ctx context.Context, db DBTX, rawToken string) (subjectID, role string, err error) {
 	err = db.QueryRow(ctx,
-		`SELECT subject_id, role, expires_at, used FROM password_reset_tokens WHERE token_hash = $1`,
-		hashed,
-	).Scan(&subjectID, &role, &expiresAt, &used)
-	if err != nil {
-		return "", "", fmt.Errorf("invalid or expired reset link")
+		`UPDATE password_reset_tokens SET used = true
+		 WHERE token_hash = $1 AND used = false AND expires_at > NOW()
+		 RETURNING subject_id, role`,
+		hashToken(rawToken),
+	).Scan(&subjectID, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrInvalidResetToken
 	}
-
-	if used {
-		return "", "", fmt.Errorf("this reset link has already been used")
-	}
-
-	if time.Now().After(expiresAt) {
-		return "", "", fmt.Errorf("this reset link has expired")
-	}
-
-	return subjectID, role, nil
-}
-
-func MarkResetTokenUsed(ctx context.Context, db *pgxpool.Pool, rawToken string) error {
-	hashed := hashToken(rawToken)
-	_, err := db.Exec(ctx, `UPDATE password_reset_tokens SET used = true WHERE token_hash = $1`, hashed)
-	return err
+	return subjectID, role, err
 }

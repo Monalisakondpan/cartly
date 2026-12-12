@@ -22,6 +22,11 @@ describe('validatePassword', () => {
     expect(validatePassword('NoSpecial123')).toBe('Password must contain a special character.')
   })
 
+  it('rejects passwords longer than 72 bytes, the bcrypt limit', () => {
+    expect(validatePassword('Aa1!' + 'x'.repeat(69))).toBe('Password must be 72 characters or fewer.')
+    expect(validatePassword('Aa1!' + 'x'.repeat(68))).toBeNull()
+  })
+
   it('accepts a valid password meeting all requirements', () => {
     expect(validatePassword('ValidPass123!')).toBeNull()
   })

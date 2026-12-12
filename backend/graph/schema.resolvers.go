@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	zlog "github.com/rs/zerolog/log"
 )
@@ -59,6 +60,9 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 
 // Register is the resolver for the register field.
 func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInput) (*model.AuthUser, error) {
+	if err := auth.ValidatePassword(input.Password); err != nil {
+		return nil, err
+	}
 	hashedPassword, err := auth.HashPassword(input.Password)
 	if err != nil {
 		return nil, err
@@ -273,6 +277,9 @@ func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCa
 
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
+	if err := auth.ValidatePassword(input.Password); err != nil {
+		return nil, err
+	}
 	hashedPassword, err := auth.HashPassword(input.Password)
 	if err != nil {
 		return nil, err
@@ -725,9 +732,20 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 		return false, fmt.Errorf("invalid role")
 	}
 
+	// Unknown emails get the same "true" answer as real ones, so this form
+	// can't be used to find out who has an account.
 	query := fmt.Sprintf(`SELECT id FROM %s WHERE email = $1`, tableName)
 	err := r.DB.QueryRow(ctx, query, emailAddress).Scan(&subjectID)
 	if err != nil {
+		return true, nil
+	}
+
+	// One email per account per minute, so the form can't flood an inbox.
+	recent, err := auth.RecentResetRequested(ctx, r.DB, subjectID, role)
+	if err != nil {
+		return false, err
+	}
+	if recent {
 		return true, nil
 	}
 
@@ -739,11 +757,12 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 		return false, err
 	}
 
-	resetLink := fmt.Sprintf("http://localhost:5173/reset-password?token=%s&role=%s", resetToken, role)
+	resetLink := fmt.Sprintf("%s/reset-password?token=%s&role=%s",
+		r.Config.FrontendURL, url.QueryEscape(resetToken), url.QueryEscape(role))
 	go func() {
 		subject, body := email.PasswordResetEmail(resetLink)
 		if err := email.Send(r.Config.SMTPEmail, r.Config.SMTPPassword, emailAddress, subject, body); err != nil {
-			fmt.Println("failed to send reset email:", err)
+			zlog.Error().Err(err).Str("subject_id", subjectID).Msg("failed to send password reset email")
 		}
 	}()
 
@@ -752,14 +771,31 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 
 // ResetPassword is the resolver for the resetPassword field.
 func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newPassword string) (bool, error) {
-	subjectID, role, err := auth.ValidateResetToken(ctx, r.DB, token)
+	// Check the new password before touching the link, so a rejected password
+	// doesn't use up the user's reset link.
+	if err := auth.ValidatePassword(newPassword); err != nil {
+		return false, err
+	}
+	hashedPassword, err := auth.HashPassword(newPassword)
 	if err != nil {
 		return false, err
 	}
 
-	hashedPassword, err := auth.HashPassword(newPassword)
+	// Consuming the link, changing the password and ending old sessions happen
+	// in one transaction: all of it takes effect, or none of it does.
+	tx, err := r.DB.Begin(ctx)
 	if err != nil {
 		return false, err
+	}
+	defer tx.Rollback(ctx)
+
+	subjectID, role, err := auth.ConsumeResetToken(ctx, tx, token)
+	if err != nil {
+		if errors.Is(err, auth.ErrInvalidResetToken) {
+			return false, err
+		}
+		zlog.Error().Err(err).Msg("reset password: could not consume token")
+		return false, fmt.Errorf("could not reset your password, please try again")
 	}
 
 	var tableName string
@@ -771,25 +807,30 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	case "admin":
 		tableName = "admins"
 	default:
-		return false, fmt.Errorf("invalid role")
+		return false, auth.ErrInvalidResetToken
 	}
 
+	// tableName comes from the fixed switch above, never from user input.
 	query := fmt.Sprintf(`UPDATE %s SET password_hash = $1 WHERE id = $2`, tableName)
-	_, err = r.DB.Exec(ctx, query, hashedPassword, subjectID)
+	res, err := tx.Exec(ctx, query, hashedPassword, subjectID)
 	if err != nil {
-		return false, err
+		zlog.Error().Err(err).Msg("reset password: could not update password")
+		return false, fmt.Errorf("could not reset your password, please try again")
+	}
+	if res.RowsAffected() != 1 {
+		// The account was deleted after the link was sent.
+		return false, auth.ErrInvalidResetToken
 	}
 
-	if err := auth.MarkResetTokenUsed(ctx, r.DB, token); err != nil {
+	// The old password may be known to someone else, so every existing
+	// session of this account is ended.
+	if err := auth.RevokeAllRefreshTokens(ctx, tx, subjectID, role); err != nil {
 		return false, err
 	}
-
-	// A password reset usually means the old password may be known to someone
-	// else, so every existing session of this account is ended.
-	if err := auth.RevokeAllRefreshTokens(ctx, r.DB, subjectID, role); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-
+	zlog.Info().Str("subject_id", subjectID).Str("role", role).Msg("password reset completed, sessions revoked")
 	return true, nil
 }
 

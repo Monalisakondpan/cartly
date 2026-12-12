@@ -18,6 +18,8 @@ type Config struct {
 	SMTPEmail     string
 	SMTPPassword  string
 	UploadBaseURL string
+	// FrontendURL is the website's address, used in links inside emails.
+	FrontendURL string
 }
 
 func Load() *Config {
@@ -31,6 +33,11 @@ func Load() *Config {
 		uploadBaseURL = "http://localhost:8080"
 	}
 
+	frontendURL := os.Getenv("FRONTEND_URL")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:5173"
+	}
+
 	return &Config{
 		DBHost:        os.Getenv("DB_HOST"),
 		DBPort:        os.Getenv("DB_PORT"),
@@ -42,5 +49,6 @@ func Load() *Config {
 		SMTPEmail:     os.Getenv("SMTP_EMAIL"),
 		SMTPPassword:  os.Getenv("SMTP_PASSWORD"),
 		UploadBaseURL: uploadBaseURL,
+		FrontendURL:   frontendURL,
 	}
 }
