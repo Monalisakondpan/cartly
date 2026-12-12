@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 56 automated tests (35 Go + 21 Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 78 automated tests (51 Go + 27 Vitest).
 - **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (35 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (21 tests)
+- **Testing:** Go testing (51 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (27 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -85,7 +85,10 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - Order placement validates and updates stock atomically within a single database transaction, so concurrent orders can't oversell inventory
 - Account creation and session-token issuance run as a single atomic operation
 - IP-based rate limiting (100 req/min, burst 20)
-- Bcrypt password hashing, JWT with short-lived access tokens + refresh token rotation
+- Bcrypt password hashing and short-lived (15 min) JWT access tokens
+- Refresh tokens are stored only as SHA-256 hashes and are single-use: each refresh rotates the token inside a row-locked transaction, and replaying an old token (a sign it was stolen) ends every session of that account
+- Logout revokes the session on the server, "log out of all devices" ends every session of the account, and a password reset ends all existing sessions
+- Image uploads require a logged-in seller, are capped at 5 MB, are type-checked from their bytes (JPEG, PNG, GIF, WebP only) and are served with `nosniff` and a sandboxing CSP
 - Input length validation, client and server side
 
 ## Running Locally
@@ -101,6 +104,8 @@ Create a PostgreSQL database and run the schema:
 ```bash
 psql -U postgres -d cartly -f backend/migrations/001_init.sql
 psql -U postgres -d cartly -f backend/migrations/002_agent_proposals.sql
+psql -U postgres -d cartly -f backend/migrations/003_refresh_token_indexes.sql
+psql -U postgres -d cartly -f backend/migrations/004_password_reset_tokens.sql
 ```
 
 ### 2. Backend

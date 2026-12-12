@@ -1,4 +1,5 @@
 import { API_URL } from './config'
+import { OWNER_SESSION, TOKEN_SETS, refreshSession, type TokenSet } from './session'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApolloClient, InMemoryCache, HttpLink, ApolloLink, from, Observable } from '@apollo/client'
@@ -7,17 +8,6 @@ import './index.css'
 import App from './App.tsx'
 
 const httpLink = new HttpLink({ uri: `${API_URL}/query` })
-
-type TokenSet = {
-  tokenKey: string
-  refreshKey: string
-}
-
-const TOKEN_SETS: TokenSet[] = [
-  { tokenKey: 'token', refreshKey: 'refreshToken' },
-  { tokenKey: 'customerToken', refreshKey: 'customerRefreshToken' },
-  { tokenKey: 'adminToken', refreshKey: 'adminRefreshToken' },
-]
 
 function decodeJwtExpiry(token: string): number | null {
   try {
@@ -36,51 +26,12 @@ function isExpiredOrExpiringSoon(token: string): boolean {
   return Date.now() + bufferMs >= expiryMs
 }
 
-async function refreshAccessToken(refreshTokenValue: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${API_URL}/query`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query: `mutation RefreshToken($refreshToken: String!) {
-          refreshToken(refreshToken: $refreshToken) {
-            token
-          }
-        }`,
-        variables: { refreshToken: refreshTokenValue },
-      }),
-    })
-    const json = await res.json()
-    if (json.errors || !json.data?.refreshToken?.token) {
-      console.log('[refresh] failed:', json.errors)
-      return null
-    }
-    console.log('[refresh] success')
-    return json.data.refreshToken.token
-  } catch (err) {
-    console.log('[refresh] exception:', err)
-    return null
-  }
-}
-
-async function getValidToken(tokenKey: string, refreshKey: string): Promise<string | null> {
-  const current = localStorage.getItem(tokenKey)
+async function getValidToken(set: TokenSet): Promise<string | null> {
+  const current = localStorage.getItem(set.tokenKey)
   if (!current) return null
-
-  if (!isExpiredOrExpiringSoon(current)) {
-    return current
-  }
-
-  console.log(`[getValidToken] ${tokenKey} expired or expiring soon, refreshing...`)
-  const refreshValue = localStorage.getItem(refreshKey)
-  if (!refreshValue) return current
-
-  const newToken = await refreshAccessToken(refreshValue)
-  if (newToken) {
-    localStorage.setItem(tokenKey, newToken)
-    return newToken
-  }
-  return current
+  if (!isExpiredOrExpiringSoon(current)) return current
+  // Expired or about to: rotate. If the session is over this returns null.
+  return (await refreshSession(set)) ?? localStorage.getItem(set.tokenKey)
 }
 
 const authLink = new ApolloLink((operation, forward) => {
@@ -93,15 +44,15 @@ const authLink = new ApolloLink((operation, forward) => {
         for (const set of TOKEN_SETS) {
           const stored = localStorage.getItem(set.tokenKey)
           if (stored === rawToken) {
-            const validToken = await getValidToken(set.tokenKey, set.refreshKey)
+            const validToken = await getValidToken(set)
             operation.setContext({
-              headers: { ...existingHeaders, authorization: `Bearer ${validToken}` },
+              headers: { ...existingHeaders, authorization: validToken ? `Bearer ${validToken}` : '' },
             })
             break
           }
         }
       } else {
-        const validToken = await getValidToken('token', 'refreshToken')
+        const validToken = await getValidToken(OWNER_SESSION)
         operation.setContext({
           headers: { ...existingHeaders, authorization: validToken ? `Bearer ${validToken}` : '' },
         })

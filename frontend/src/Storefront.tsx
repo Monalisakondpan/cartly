@@ -4,6 +4,7 @@ import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -113,9 +114,8 @@ function Storefront() {
             )}
           </Link>
           {isCustomerLoggedIn && (
-            <button className="secondary" onClick={() => {
-              localStorage.removeItem('customerToken')
-              localStorage.removeItem('customerRefreshToken')
+            <button className="secondary" onClick={async () => {
+              await logoutSession(CUSTOMER_SESSION)
               window.location.href = '/explore'
             }}>
               Logout

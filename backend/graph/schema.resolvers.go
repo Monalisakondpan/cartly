@@ -12,7 +12,10 @@ import (
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/shipping"
 	"context"
+	"errors"
 	"fmt"
+
+	zlog "github.com/rs/zerolog/log"
 )
 
 // CreateProduct is the resolver for the createProduct field.
@@ -659,9 +662,16 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 
 // RefreshToken is the resolver for the refreshToken field.
 func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken string) (*model.RefreshPayload, error) {
-	subjectID, role, err := auth.ValidateRefreshToken(ctx, r.DB, refreshToken)
+	subjectID, role, newRefreshToken, err := auth.RotateRefreshToken(ctx, r.DB, refreshToken)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, auth.ErrRefreshTokenReuse) {
+			zlog.Warn().Str("subject_id", subjectID).Str("role", role).Msg("refresh token reuse detected, all sessions revoked")
+		}
+		if errors.Is(err, auth.ErrInvalidRefreshToken) || errors.Is(err, auth.ErrRefreshTokenReuse) {
+			return nil, err
+		}
+		zlog.Error().Err(err).Msg("refresh token rotation failed")
+		return nil, fmt.Errorf("could not refresh your session, please log in again")
 	}
 
 	newToken, err := auth.GenerateToken(subjectID, role, r.Config.JWTSecret)
@@ -670,8 +680,33 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken string
 	}
 
 	return &model.RefreshPayload{
-		Token: newToken,
+		Token:        newToken,
+		RefreshToken: newRefreshToken,
 	}, nil
+}
+
+// Logout is the resolver for the logout field.
+func (r *mutationResolver) Logout(ctx context.Context, refreshToken string) (bool, error) {
+	// Always succeed, so this endpoint can't be used to test whether a token exists.
+	if err := auth.RevokeRefreshToken(ctx, r.DB, refreshToken); err != nil {
+		zlog.Error().Err(err).Msg("logout: could not revoke refresh token")
+		return false, fmt.Errorf("could not log out, please try again")
+	}
+	return true, nil
+}
+
+// LogoutAllDevices is the resolver for the logoutAllDevices field.
+func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil {
+		return false, fmt.Errorf("unauthorized: must be logged in")
+	}
+	if err := auth.RevokeAllRefreshTokens(ctx, r.DB, user.UserID, user.Role); err != nil {
+		zlog.Error().Err(err).Msg("logoutAllDevices: could not revoke sessions")
+		return false, fmt.Errorf("could not log out other devices, please try again")
+	}
+	zlog.Info().Str("subject_id", user.UserID).Str("role", user.Role).Msg("all sessions revoked by user")
+	return true, nil
 }
 
 // RequestPasswordReset is the resolver for the requestPasswordReset field.
@@ -746,6 +781,12 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	}
 
 	if err := auth.MarkResetTokenUsed(ctx, r.DB, token); err != nil {
+		return false, err
+	}
+
+	// A password reset usually means the old password may be known to someone
+	// else, so every existing session of this account is ended.
+	if err := auth.RevokeAllRefreshTokens(ctx, r.DB, subjectID, role); err != nil {
 		return false, err
 	}
 

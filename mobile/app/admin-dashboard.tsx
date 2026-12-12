@@ -4,6 +4,7 @@ import { gql } from '@apollo/client'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
+import { logoutSession } from '../session'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData {
@@ -96,8 +97,7 @@ export default function AdminDashboardScreen() {
   })
 
   const handleLogout = async () => {
-    await AsyncStorage.removeItem('adminToken')
-    await AsyncStorage.removeItem('adminRefreshToken')
+    await logoutSession('adminToken', 'adminRefreshToken')
     router.replace('/')
   }
 

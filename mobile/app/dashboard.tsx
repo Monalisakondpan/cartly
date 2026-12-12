@@ -13,6 +13,7 @@ import {
   TextInput,
   ScrollView,
 } from 'react-native'
+import { logoutSession } from '../session'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -134,8 +135,7 @@ export default function DashboardScreen() {
   )
 
   const handleLogout = async () => {
-    await AsyncStorage.removeItem('token')
-    await AsyncStorage.removeItem('refreshToken')
+    await logoutSession('token', 'refreshToken')
     router.replace('/')
   }
 

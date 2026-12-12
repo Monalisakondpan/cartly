@@ -6,6 +6,7 @@ import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -148,9 +149,8 @@ function Checkout() {
     }
   }
 
-  const handleCustomerLogout = () => {
-    localStorage.removeItem('customerToken')
-    localStorage.removeItem('customerRefreshToken')
+  const handleCustomerLogout = async () => {
+    await logoutSession(CUSTOMER_SESSION)
     navigate('/explore')
   }
 
