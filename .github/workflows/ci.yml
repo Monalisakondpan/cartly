@@ -32,7 +32,6 @@ jobs:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_NAME: cartly
-      JWT_SECRET: ci-test-secret
       UPLOAD_BASE_URL: http://localhost:8080
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +40,9 @@ jobs:
           go-version-file: backend/go.mod
       - name: Install dependencies
         run: go mod download
+      - name: Generate a throwaway JWT secret
+        # Random for every run, so no secret is ever stored in the repository.
+        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - name: Load database schema
         env:
           PGPASSWORD: ${{ env.DB_PASSWORD }}

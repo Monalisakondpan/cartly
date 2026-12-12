@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 87 automated tests (59 Go + 28 Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 99 automated tests (71 Go + 28 Vitest).
 - **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (59 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (28 tests)
+- **Testing:** Go testing (71 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (28 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -85,7 +85,8 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - Order placement validates and updates stock atomically within a single database transaction, so concurrent orders can't oversell inventory
 - Account creation and session-token issuance run as a single atomic operation
 - IP-based rate limiting (100 req/min, burst 20)
-- Bcrypt password hashing and short-lived (15 min) JWT access tokens
+- Bcrypt password hashing and short-lived (15 min) JWT access tokens. Parsing pins HS256 (no `alg: none` or algorithm switching) and requires an expiry, the Cartly issuer and a known role
+- The server refuses to start without a JWT secret of at least 32 characters, so a missing setting can never let anyone forge login tokens. Configuration problems are all reported at once on startup
 - Refresh tokens are stored only as SHA-256 hashes and are single-use: each refresh rotates the token inside a row-locked transaction, and replaying an old token (a sign it was stolen) ends every session of that account
 - Logout revokes the session on the server, "log out of all devices" ends every session of the account, and a password reset ends all existing sessions
 - Image uploads require a logged-in seller, are capped at 5 MB, are type-checked from their bytes (JPEG, PNG, GIF, WebP only) and are served with `nosniff` and a sandboxing CSP
@@ -111,7 +112,19 @@ psql -U postgres -d cartly -f backend/migrations/004_password_reset_tokens.sql
 ```
 
 ### 2. Backend
-Create `backend/.env` with your database credentials, a JWT secret, and (optionally) Groq and SMTP keys. See `internal/config/config.go` for the full list of expected variables.
+Create `backend/.env`:
+```bash
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=your-db-password
+DB_NAME=cartly
+DB_SSLMODE=disable          # use require / verify-full for a remote database
+JWT_SECRET=                 # required, 32+ characters: openssl rand -hex 32
+GROQ_API_KEY=               # optional, enables the AI features
+FRONTEND_URL=http://localhost:5173
+```
+The server checks this on startup and refuses to run if `JWT_SECRET` or a database setting is missing. See `internal/config/config.go` for every variable.
 
 Then:
 ```bash

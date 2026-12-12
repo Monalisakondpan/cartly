@@ -31,7 +31,11 @@ func main() {
 	logger.Init()
 	zlog.Info().Msg("Cartly backend alive")
 
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		// Refuse to start rather than run with an unsafe configuration.
+		zlog.Fatal().Msg(err.Error())
+	}
 	pool := db.Connect(cfg)
 	defer pool.Close()
 
