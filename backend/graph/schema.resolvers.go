@@ -846,11 +846,19 @@ func (r *mutationResolver) ReviewAgentProposal(ctx context.Context, proposalID s
 
 // Products is the resolver for the products field.
 func (r *queryResolver) Products(ctx context.Context, storeID string, search *string, categoryID *string, limit *int32, offset *int32) ([]*model.Product, error) {
+	pageLimit, pageOffset, err := productPage(limit, offset)
+	if err != nil {
+		return nil, err
+	}
+
 	query := `SELECT id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams
 	          FROM products WHERE store_id = $1`
 	args := []interface{}{storeID}
 	argPos := 2
 
+	if search != nil && len(*search) > MaxSearchLength {
+		return nil, fmt.Errorf("search must be at most %d characters", MaxSearchLength)
+	}
 	if search != nil && *search != "" {
 		query += fmt.Sprintf(" AND name ILIKE $%d", argPos)
 		args = append(args, "%"+*search+"%")
@@ -863,19 +871,8 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 		argPos++
 	}
 
-	query += " ORDER BY id"
-
-	if limit != nil {
-		query += fmt.Sprintf(" LIMIT $%d", argPos)
-		args = append(args, *limit)
-		argPos++
-	}
-
-	if offset != nil {
-		query += fmt.Sprintf(" OFFSET $%d", argPos)
-		args = append(args, *offset)
-		argPos++
-	}
+	query += fmt.Sprintf(" ORDER BY id LIMIT $%d OFFSET $%d", argPos, argPos+1)
+	args = append(args, pageLimit, pageOffset)
 
 	rows, err := r.DB.Query(ctx, query, args...)
 	if err != nil {
