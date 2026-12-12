@@ -3,10 +3,16 @@ package graph
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
+	"cartly/backend/graph/model"
 	"cartly/backend/internal/auth"
+	"cartly/backend/internal/session"
 )
 
 // newOwnerSession creates an owner account and one refresh token for it.
@@ -43,7 +49,7 @@ func TestRefresh_RotatesToken(t *testing.T) {
 	mr := &mutationResolver{r}
 	_, oldTok := newOwnerSession(t, r, "sess-rotate@example.com")
 
-	payload, err := mr.RefreshToken(context.Background(), oldTok)
+	payload, err := mr.RefreshToken(context.Background(), ptr(oldTok), nil)
 	if err != nil {
 		t.Fatalf("refresh failed: %v", err)
 	}
@@ -52,7 +58,7 @@ func TestRefresh_RotatesToken(t *testing.T) {
 	}
 
 	// The new refresh token works once more.
-	if _, err := mr.RefreshToken(context.Background(), payload.RefreshToken); err != nil {
+	if _, err := mr.RefreshToken(context.Background(), ptr(payload.RefreshToken), nil); err != nil {
 		t.Fatalf("rotated token should work: %v", err)
 	}
 }
@@ -63,16 +69,16 @@ func TestRefresh_ReuseRevokesAllSessions(t *testing.T) {
 	_, stolen := newOwnerSession(t, r, "sess-reuse@example.com")
 
 	// The real user refreshes first, getting a new token.
-	payload, err := mr.RefreshToken(context.Background(), stolen)
+	payload, err := mr.RefreshToken(context.Background(), ptr(stolen), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// An attacker replays the old copy: rejected as reuse...
-	if _, err := mr.RefreshToken(context.Background(), stolen); !errors.Is(err, auth.ErrRefreshTokenReuse) {
+	if _, err := mr.RefreshToken(context.Background(), ptr(stolen), nil); !errors.Is(err, auth.ErrRefreshTokenReuse) {
 		t.Fatalf("want reuse error, got %v", err)
 	}
 	// ...and the whole token family is ended, including the newest token.
-	if _, err := mr.RefreshToken(context.Background(), payload.RefreshToken); err == nil {
+	if _, err := mr.RefreshToken(context.Background(), ptr(payload.RefreshToken), nil); err == nil {
 		t.Fatal("after reuse is detected, every session of that account must be revoked")
 	}
 }
@@ -89,7 +95,7 @@ func TestRefresh_ConcurrentUseSucceedsOnlyOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := mr.RefreshToken(context.Background(), tok); err == nil {
+			if _, err := mr.RefreshToken(context.Background(), ptr(tok), nil); err == nil {
 				mu.Lock()
 				successes++
 				mu.Unlock()
@@ -107,14 +113,14 @@ func TestRefresh_RejectsUnknownAndExpired(t *testing.T) {
 	mr := &mutationResolver{r}
 	ownerID, _ := newOwnerSession(t, r, "sess-expired@example.com")
 
-	if _, err := mr.RefreshToken(context.Background(), "not-a-real-token"); !errors.Is(err, auth.ErrInvalidRefreshToken) {
+	if _, err := mr.RefreshToken(context.Background(), ptr("not-a-real-token"), nil); !errors.Is(err, auth.ErrInvalidRefreshToken) {
 		t.Errorf("unknown token: want invalid error, got %v", err)
 	}
 
 	expired := issueToken(t, r, ownerID, "owner")
 	r.DB.Exec(context.Background(),
 		`UPDATE refresh_tokens SET expires_at = NOW() - INTERVAL '1 hour' WHERE subject_id = $1`, ownerID)
-	if _, err := mr.RefreshToken(context.Background(), expired); !errors.Is(err, auth.ErrInvalidRefreshToken) {
+	if _, err := mr.RefreshToken(context.Background(), ptr(expired), nil); !errors.Is(err, auth.ErrInvalidRefreshToken) {
 		t.Errorf("expired token: want invalid error, got %v", err)
 	}
 }
@@ -125,23 +131,23 @@ func TestLogout_EndsOnlyThisSession(t *testing.T) {
 	ownerID, laptop := newOwnerSession(t, r, "sess-logout@example.com")
 	phone := issueToken(t, r, ownerID, "owner")
 
-	ok, err := mr.Logout(context.Background(), laptop)
+	ok, err := mr.Logout(context.Background(), ptr(laptop), nil)
 	if err != nil || !ok {
 		t.Fatalf("logout failed: %v", err)
 	}
-	if _, err := mr.RefreshToken(context.Background(), laptop); !errors.Is(err, auth.ErrInvalidRefreshToken) {
+	if _, err := mr.RefreshToken(context.Background(), ptr(laptop), nil); !errors.Is(err, auth.ErrInvalidRefreshToken) {
 		t.Errorf("logged-out token must not refresh, got %v", err)
 	}
 	// Using the logged-out token again must not be treated as theft:
 	// the phone stays logged in.
-	if _, err := mr.RefreshToken(context.Background(), phone); err != nil {
+	if _, err := mr.RefreshToken(context.Background(), ptr(phone), nil); err != nil {
 		t.Errorf("other device must stay logged in, got %v", err)
 	}
 }
 
 func TestLogout_UnknownTokenStillReturnsTrue(t *testing.T) {
 	r := setupTestResolver(t)
-	ok, err := (&mutationResolver{r}).Logout(context.Background(), "unknown-token")
+	ok, err := (&mutationResolver{r}).Logout(context.Background(), ptr("unknown-token"), nil)
 	if err != nil || !ok {
 		t.Fatalf("logout must not reveal whether a token exists, got %v %v", ok, err)
 	}
@@ -163,11 +169,11 @@ func TestLogoutAllDevices_EndsEverySessionOfThatAccountOnly(t *testing.T) {
 		t.Fatalf("logoutAllDevices failed: %v", err)
 	}
 	for name, tok := range map[string]string{"laptop": laptop, "phone": phone} {
-		if _, err := mr.RefreshToken(ctx, tok); err == nil {
+		if _, err := mr.RefreshToken(ctx, ptr(tok), nil); err == nil {
 			t.Errorf("%s session should be ended", name)
 		}
 	}
-	if _, err := mr.RefreshToken(ctx, customerTok); err != nil {
+	if _, err := mr.RefreshToken(ctx, ptr(customerTok), nil); err != nil {
 		t.Errorf("a different account with the same ID must not be logged out, got %v", err)
 	}
 }
@@ -183,7 +189,7 @@ func TestResetPassword_EndsExistingSessions(t *testing.T) {
 	r := setupTestResolver(t)
 	mr := &mutationResolver{r}
 	ctx := context.Background()
-	ownerID, session := newOwnerSession(t, r, "sess-reset@example.com")
+	ownerID, sessionTok := newOwnerSession(t, r, "sess-reset@example.com")
 
 	resetTok, err := auth.GenerateResetToken()
 	if err != nil {
@@ -197,7 +203,98 @@ func TestResetPassword_EndsExistingSessions(t *testing.T) {
 	if _, err := mr.ResetPassword(ctx, resetTok, "BrandNewPass123!"); err != nil {
 		t.Fatalf("reset failed: %v", err)
 	}
-	if _, err := mr.RefreshToken(ctx, session); err == nil {
+	if _, err := mr.RefreshToken(ctx, ptr(sessionTok), nil); err == nil {
 		t.Fatal("sessions from before the password reset must be ended")
 	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// webRequest runs fn with the context of a website request carrying cookies,
+// and returns the response so its Set-Cookie headers can be checked.
+func webRequest(t *testing.T, cookies map[string]string, fn func(ctx context.Context)) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest("POST", "/query", nil)
+	req.Header.Set(session.ClientHeader, "web")
+	for k, v := range cookies {
+		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	rec := httptest.NewRecorder()
+	session.Middleware(false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fn(r.Context()) })).ServeHTTP(rec, req)
+	return rec
+}
+
+func cookieValue(rec *httptest.ResponseRecorder, name string) (string, bool) {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == name {
+			return c.Value, c.MaxAge >= 0
+		}
+	}
+	return "", false
+}
+
+func TestWebsiteSessionUsesHttpOnlyCookie(t *testing.T) {
+	r := setupTestResolver(t)
+	mr := &mutationResolver{r}
+	email := fmt.Sprintf("cookie-%d@example.com", time.Now().UnixNano())
+	hash, _ := auth.HashPassword("Cookie#2026x")
+	if _, err := r.DB.Exec(context.Background(),
+		`INSERT INTO customers (email, password_hash, full_name) VALUES ($1, $2, 'Cookie Test')`, email, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	// Login from the website: the token goes into the cookie, not the body.
+	var body string
+	rec := webRequest(t, nil, func(ctx context.Context) {
+		p, err := mr.LoginCustomer(ctx, model.LoginCustomerInput{Email: email, Password: "Cookie#2026x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = p.RefreshToken
+	})
+	first, ok := cookieValue(rec, session.CookieName("customer"))
+	if body != "" || !ok || first == "" {
+		t.Fatalf("body %q, cookie %q", body, first)
+	}
+
+	// Refresh with only the role: the cookie is read and rotated.
+	rec = webRequest(t, map[string]string{session.CookieName("customer"): first}, func(ctx context.Context) {
+		p, err := mr.RefreshToken(ctx, nil, ptr("customer"))
+		if err != nil || p.Token == "" || p.RefreshToken != "" {
+			t.Fatalf("refresh: %+v %v", p, err)
+		}
+	})
+	second, ok := cookieValue(rec, session.CookieName("customer"))
+	if !ok || second == "" || second == first {
+		t.Fatalf("cookie not rotated: %q", second)
+	}
+
+	// Logout revokes the cookie's token and deletes the cookie.
+	rec = webRequest(t, map[string]string{session.CookieName("customer"): second}, func(ctx context.Context) {
+		if ok, err := mr.Logout(ctx, nil, ptr("customer")); !ok || err != nil {
+			t.Fatalf("logout: %v %v", ok, err)
+		}
+	})
+	if _, alive := cookieValue(rec, session.CookieName("customer")); alive {
+		t.Error("logout did not delete the cookie")
+	}
+	if _, err := mr.RefreshToken(context.Background(), ptr(second), nil); err == nil {
+		t.Error("token still works after logout")
+	}
+
+	// No cookie: refresh fails cleanly, logout still succeeds.
+	webRequest(t, nil, func(ctx context.Context) {
+		if _, err := mr.RefreshToken(ctx, nil, ptr("customer")); !errors.Is(err, auth.ErrInvalidRefreshToken) {
+			t.Errorf("refresh without cookie: %v", err)
+		}
+		if ok, err := mr.Logout(ctx, nil, ptr("customer")); !ok || err != nil {
+			t.Errorf("logout without cookie: %v %v", ok, err)
+		}
+		if _, err := mr.RefreshToken(ctx, nil, ptr("superadmin")); err == nil {
+			t.Error("unknown role accepted")
+		}
+		if _, err := mr.RefreshToken(ctx, nil, nil); err == nil {
+			t.Error("no token and no role accepted")
+		}
+	})
 }

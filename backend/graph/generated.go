@@ -122,9 +122,9 @@ type ComplexityRoot struct {
 		Login                      func(childComplexity int, input model.LoginInput) int
 		LoginAdmin                 func(childComplexity int, input model.LoginAdminInput) int
 		LoginCustomer              func(childComplexity int, input model.LoginCustomerInput) int
-		Logout                     func(childComplexity int, refreshToken string) int
+		Logout                     func(childComplexity int, refreshToken *string, role *string) int
 		LogoutAllDevices           func(childComplexity int) int
-		RefreshToken               func(childComplexity int, refreshToken string) int
+		RefreshToken               func(childComplexity int, refreshToken *string, role *string) int
 		Register                   func(childComplexity int, input model.RegisterInput) int
 		RegisterCustomer           func(childComplexity int, input model.RegisterCustomerInput) int
 		RequestPasswordReset       func(childComplexity int, emailAddress string, role string) int
@@ -253,8 +253,8 @@ type MutationResolver interface {
 	DeleteStore(ctx context.Context) (bool, error)
 	LoginAdmin(ctx context.Context, input model.LoginAdminInput) (*model.AdminAuthPayload, error)
 	AdminDeleteStore(ctx context.Context, storeID string) (bool, error)
-	RefreshToken(ctx context.Context, refreshToken string) (*model.RefreshPayload, error)
-	Logout(ctx context.Context, refreshToken string) (bool, error)
+	RefreshToken(ctx context.Context, refreshToken *string, role *string) (*model.RefreshPayload, error)
+	Logout(ctx context.Context, refreshToken *string, role *string) (bool, error)
 	LogoutAllDevices(ctx context.Context) (bool, error)
 	RequestPasswordReset(ctx context.Context, emailAddress string, role string) (bool, error)
 	ResetPassword(ctx context.Context, token string, newPassword string) (bool, error)
@@ -690,7 +690,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.Logout(childComplexity, args["refreshToken"].(string)), true
+		return e.ComplexityRoot.Mutation.Logout(childComplexity, args["refreshToken"].(*string), args["role"].(*string)), true
 	case "Mutation.logoutAllDevices":
 		if e.ComplexityRoot.Mutation.LogoutAllDevices == nil {
 			break
@@ -707,7 +707,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.RefreshToken(childComplexity, args["refreshToken"].(string)), true
+		return e.ComplexityRoot.Mutation.RefreshToken(childComplexity, args["refreshToken"].(*string), args["role"].(*string)), true
 	case "Mutation.register":
 		if e.ComplexityRoot.Mutation.Register == nil {
 			break
@@ -1914,13 +1914,21 @@ func (ec *executionContext) field_Mutation_logout_args(ctx context.Context, rawA
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "refreshToken",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
 	args["refreshToken"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "role",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["role"] = arg1
 	return args, nil
 }
 
@@ -1928,13 +1936,21 @@ func (ec *executionContext) field_Mutation_refreshToken_args(ctx context.Context
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "refreshToken",
-		func(ctx context.Context, v any) (string, error) {
-			return ec.unmarshalNString2string(ctx, v)
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
 	args["refreshToken"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "role",
+		func(ctx context.Context, v any) (*string, error) {
+			return ec.unmarshalOString2ᚖstring(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["role"] = arg1
 	return args, nil
 }
 
@@ -3983,7 +3999,7 @@ func (ec *executionContext) _Mutation_refreshToken(ctx context.Context, field gr
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().RefreshToken(ctx, fc.Args["refreshToken"].(string))
+			return ec.Resolvers.Mutation().RefreshToken(ctx, fc.Args["refreshToken"].(*string), fc.Args["role"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.RefreshPayload) graphql.Marshaler {
@@ -4027,7 +4043,7 @@ func (ec *executionContext) _Mutation_logout(ctx context.Context, field graphql.
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().Logout(ctx, fc.Args["refreshToken"].(string))
+			return ec.Resolvers.Mutation().Logout(ctx, fc.Args["refreshToken"].(*string), fc.Args["role"].(*string))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {

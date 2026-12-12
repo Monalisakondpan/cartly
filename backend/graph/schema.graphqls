@@ -237,14 +237,23 @@ extend type Mutation {
 
 type RefreshPayload {
   token: String!
-  "A new refresh token. The one sent in is revoked and can't be used again."
+  """
+  A new refresh token. The one sent in is revoked and can't be used again.
+  Empty for the website (X-Cartly-Client: web), which gets it as an httpOnly
+  cookie instead, out of reach of page scripts.
+  """
   refreshToken: String!
 }
 
 extend type Mutation {
-  refreshToken(refreshToken: String!): RefreshPayload!
-  "Ends the session that owns this refresh token. Always returns true."
-  logout(refreshToken: String!): Boolean!
+  """
+  Exchanges a refresh token for new tokens. Apps pass refreshToken; the
+  website leaves it out and passes role (owner, customer or admin), and the
+  token is read from that role's httpOnly cookie.
+  """
+  refreshToken(refreshToken: String, role: String): RefreshPayload!
+  "Ends the session that owns this refresh token (or the role's cookie). Always returns true."
+  logout(refreshToken: String, role: String): Boolean!
   "Ends every session of the logged-in account, on all devices."
   logoutAllDevices: Boolean!
 }

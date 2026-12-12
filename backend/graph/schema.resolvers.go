@@ -10,6 +10,7 @@ import (
 	"cartly/backend/internal/ai"
 	"cartly/backend/internal/apperr"
 	"cartly/backend/internal/auth"
+	"cartly/backend/internal/session"
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/money"
 	"cartly/backend/internal/shipping"
@@ -18,7 +19,7 @@ import (
 	"fmt"
 	"net/url"
 
-	"github.com/jackc/pgx/v5"
+	pgx "github.com/jackc/pgx/v5"
 	zlog "github.com/rs/zerolog/log"
 )
 
@@ -129,7 +130,7 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 	}
 	return &model.AuthPayload{
 		Token:        token,
-		RefreshToken: refreshToken,
+		RefreshToken: handOverRefreshToken(ctx, user.Role, refreshToken),
 		User:         &user,
 	}, nil
 }
@@ -364,7 +365,7 @@ func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.Reg
 
 	return &model.CustomerAuthPayload{
 		Token:        token,
-		RefreshToken: refreshToken,
+		RefreshToken: handOverRefreshToken(ctx, "customer", refreshToken),
 		Customer:     &customer,
 	}, nil
 }
@@ -396,7 +397,7 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 	}
 	return &model.CustomerAuthPayload{
 		Token:        token,
-		RefreshToken: refreshToken,
+		RefreshToken: handOverRefreshToken(ctx, "customer", refreshToken),
 		Customer:     &customer,
 	}, nil
 }
@@ -644,7 +645,7 @@ func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdmi
 	}
 	return &model.AdminAuthPayload{
 		Token:        token,
-		RefreshToken: refreshToken,
+		RefreshToken: handOverRefreshToken(ctx, "admin", refreshToken),
 		Admin:        &admin,
 	}, nil
 }
@@ -703,34 +704,54 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 }
 
 // RefreshToken is the resolver for the refreshToken field.
-func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken string) (*model.RefreshPayload, error) {
-	subjectID, role, newRefreshToken, err := auth.RotateRefreshToken(ctx, r.DB, refreshToken)
+func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken *string, role *string) (*model.RefreshPayload, error) {
+	raw, cookieRole, err := refreshTokenFrom(ctx, refreshToken, role)
+	if err != nil {
+		return nil, err
+	}
+	subjectID, subjectRole, newRefreshToken, err := auth.RotateRefreshToken(ctx, r.DB, raw)
 	if err != nil {
 		if errors.Is(err, auth.ErrRefreshTokenReuse) {
-			zlog.Warn().Str("subject_id", subjectID).Str("role", role).Msg("refresh token reuse detected, all sessions revoked")
+			zlog.Warn().Str("subject_id", subjectID).Str("role", subjectRole).Msg("refresh token reuse detected, all sessions revoked")
 		}
 		if errors.Is(err, auth.ErrInvalidRefreshToken) || errors.Is(err, auth.ErrRefreshTokenReuse) {
+			if cookieRole != "" {
+				session.ClearRefreshCookie(ctx, cookieRole) // the session is over
+			}
 			return nil, err
 		}
 		zlog.Error().Err(err).Msg("refresh token rotation failed")
 		return nil, apperr.New(apperr.Unavailable, "could not refresh your session, please log in again")
 	}
 
-	newToken, err := auth.GenerateToken(subjectID, role, r.Config.JWTSecret)
+	newToken, err := auth.GenerateToken(subjectID, subjectRole, r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
+	}
+	if cookieRole != "" && cookieRole != subjectRole {
+		session.ClearRefreshCookie(ctx, cookieRole)
 	}
 
 	return &model.RefreshPayload{
 		Token:        newToken,
-		RefreshToken: newRefreshToken,
+		RefreshToken: handOverRefreshToken(ctx, subjectRole, newRefreshToken),
 	}, nil
 }
 
 // Logout is the resolver for the logout field.
-func (r *mutationResolver) Logout(ctx context.Context, refreshToken string) (bool, error) {
+func (r *mutationResolver) Logout(ctx context.Context, refreshToken *string, role *string) (bool, error) {
+	raw, cookieRole, err := refreshTokenFrom(ctx, refreshToken, role)
+	if err != nil {
+		return false, err
+	}
+	if cookieRole != "" {
+		session.ClearRefreshCookie(ctx, cookieRole)
+	}
+	if raw == "" {
+		return true, nil // no session on this device
+	}
 	// Always succeed, so this endpoint can't be used to test whether a token exists.
-	if err := auth.RevokeRefreshToken(ctx, r.DB, refreshToken); err != nil {
+	if err := auth.RevokeRefreshToken(ctx, r.DB, raw); err != nil {
 		zlog.Error().Err(err).Msg("logout: could not revoke refresh token")
 		return false, apperr.New(apperr.Unavailable, "could not log out, please try again")
 	}
@@ -747,6 +768,7 @@ func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
 		zlog.Error().Err(err).Msg("logoutAllDevices: could not revoke sessions")
 		return false, apperr.New(apperr.Unavailable, "could not log out other devices, please try again")
 	}
+	session.ClearRefreshCookie(ctx, user.Role)
 	zlog.Info().Str("subject_id", user.UserID).Str("role", user.Role).Msg("all sessions revoked by user")
 	return true, nil
 }

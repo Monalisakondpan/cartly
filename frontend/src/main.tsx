@@ -1,5 +1,5 @@
 import { API_URL } from './config'
-import { OWNER_SESSION, TOKEN_SETS, refreshSession, type TokenSet } from './session'
+import { OWNER_SESSION, TOKEN_SETS, refreshSession, CLIENT_HEADERS, type TokenSet } from './session'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApolloClient, InMemoryCache, HttpLink, ApolloLink, from, Observable } from '@apollo/client'
@@ -7,7 +7,9 @@ import { ApolloProvider } from '@apollo/client/react'
 import './index.css'
 import App from './App.tsx'
 
-const httpLink = new HttpLink({ uri: `${API_URL}/query` })
+// credentials: 'include' sends the httpOnly refresh cookie set at login;
+// the header tells the API to use cookies instead of returning the token.
+const httpLink = new HttpLink({ uri: `${API_URL}/query`, credentials: 'include', headers: { ...CLIENT_HEADERS } })
 
 function decodeJwtExpiry(token: string): number | null {
   try {

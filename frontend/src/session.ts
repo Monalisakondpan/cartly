@@ -2,19 +2,39 @@ import { API_URL } from './config'
 
 export type TokenSet = {
   tokenKey: string
+  /** localStorage key that marks "this role has a refresh cookie". */
   refreshKey: string
+  role: 'owner' | 'customer' | 'admin'
 }
 
-export const OWNER_SESSION: TokenSet = { tokenKey: 'token', refreshKey: 'refreshToken' }
-export const CUSTOMER_SESSION: TokenSet = { tokenKey: 'customerToken', refreshKey: 'customerRefreshToken' }
-export const ADMIN_SESSION: TokenSet = { tokenKey: 'adminToken', refreshKey: 'adminRefreshToken' }
+export const OWNER_SESSION: TokenSet = { tokenKey: 'token', refreshKey: 'refreshToken', role: 'owner' }
+export const CUSTOMER_SESSION: TokenSet = { tokenKey: 'customerToken', refreshKey: 'customerRefreshToken', role: 'customer' }
+export const ADMIN_SESSION: TokenSet = { tokenKey: 'adminToken', refreshKey: 'adminRefreshToken', role: 'admin' }
+
+/**
+ * The refresh token itself lives in an httpOnly cookie the server sets, so
+ * no script on the page (including an injected one) can read it. localStorage
+ * only keeps this marker, to know whether a refresh is worth trying.
+ */
+export const COOKIE_SESSION = 'cookie'
+
+/** Header that tells the API this is the website, which uses cookies. */
+export const CLIENT_HEADERS = { 'X-Cartly-Client': 'web' } as const
+
+/** Call after a successful login: the server has set the refresh cookie. */
+export function startSession(set: TokenSet, accessToken: string) {
+  localStorage.setItem(set.tokenKey, accessToken)
+  localStorage.setItem(set.refreshKey, COOKIE_SESSION)
+}
 export const TOKEN_SETS: TokenSet[] = [OWNER_SESSION, CUSTOMER_SESSION, ADMIN_SESSION]
 
 async function graphql(query: string, variables: Record<string, unknown>) {
   const res = await fetch(`${API_URL}/query`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...CLIENT_HEADERS },
     body: JSON.stringify({ query, variables }),
+    // Sends the httpOnly refresh cookie.
+    credentials: 'include',
     // Lets a logout request finish even if the page navigates away.
     keepalive: true,
   })
@@ -36,23 +56,25 @@ export function refreshSession(set: TokenSet): Promise<string | null> {
   if (pending) return pending
 
   const run = (async () => {
-    const refreshValue = localStorage.getItem(set.refreshKey)
-    if (!refreshValue) return null
+    const marker = localStorage.getItem(set.refreshKey)
+    if (!marker) return null
+    // A session from before the cookie change still has the real token in
+    // localStorage: send it once, and the server moves it into a cookie.
+    const legacy = marker !== COOKIE_SESSION ? marker : null
     try {
       const json = await graphql(
-        `mutation RefreshToken($refreshToken: String!) {
-          refreshToken(refreshToken: $refreshToken) { token refreshToken }
+        `mutation RefreshToken($refreshToken: String, $role: String) {
+          refreshToken(refreshToken: $refreshToken, role: $role) { token }
         }`,
-        { refreshToken: refreshValue },
+        { refreshToken: legacy, role: set.role },
       )
       const data = json.data?.refreshToken
-      if (json.errors || !data?.token || !data?.refreshToken) {
+      if (json.errors || !data?.token) {
         // The server rejected the token: this session is over.
         clearSession(set)
         return null
       }
-      localStorage.setItem(set.tokenKey, data.token)
-      localStorage.setItem(set.refreshKey, data.refreshToken)
+      startSession(set, data.token)
       return data.token as string
     } catch {
       // Network problem: keep the tokens and try again on the next request.
@@ -76,13 +98,14 @@ export function clearSession(set: TokenSet) {
  * can't be reached, so the user is never left half logged in.
  */
 export async function logoutSession(set: TokenSet): Promise<void> {
-  const refreshValue = localStorage.getItem(set.refreshKey)
+  const marker = localStorage.getItem(set.refreshKey)
   clearSession(set)
-  if (!refreshValue) return
+  if (!marker) return
   try {
+    // The server revokes the cookie's token and deletes the cookie.
     await graphql(
-      `mutation Logout($refreshToken: String!) { logout(refreshToken: $refreshToken) }`,
-      { refreshToken: refreshValue },
+      `mutation Logout($refreshToken: String, $role: String) { logout(refreshToken: $refreshToken, role: $role) }`,
+      { refreshToken: marker !== COOKIE_SESSION ? marker : null, role: set.role },
     )
   } catch {
     // Best effort: the token still expires on its own.

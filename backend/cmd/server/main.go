@@ -23,6 +23,7 @@ import (
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
 	"cartly/backend/internal/requestid"
+	"cartly/backend/internal/session"
 	"cartly/backend/internal/storage"
 
 	zlog "github.com/rs/zerolog/log"
@@ -132,7 +133,7 @@ func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) 
 	corsHandler := cors.New(cors.Options{
 		AllowOriginFunc:  allowOrigins(os.Getenv("CORS_ORIGINS")),
 		AllowedMethods:   []string{"GET", "POST", "OPTIONS"},
-		AllowedHeaders:   []string{"Content-Type", "Authorization"},
+		AllowedHeaders:   []string{"Content-Type", "Authorization", session.ClientHeader},
 		AllowCredentials: true,
 		// Lets the web app read the ID to show in error reports.
 		ExposedHeaders: []string{requestid.Header},
@@ -146,7 +147,9 @@ func newRouter(cfg *config.Config, pool *pgxpool.Pool, checker *health.Checker) 
 	if !cfg.IsProduction() {
 		mux.Handle("/", playground.Handler("GraphQL playground", "/query"))
 	}
-	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, authn(srv)))))
+	// Refresh cookies get the Secure flag whenever the API is served over HTTPS.
+	cookies := session.Middleware(strings.HasPrefix(cfg.UploadBaseURL, "https://"))
+	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, cookies(authn(srv))))))
 	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL)))))
 	mux.Handle("/uploads/", storage.NewFileServer())
 	mux.HandleFunc("GET /healthz", checker.Live)

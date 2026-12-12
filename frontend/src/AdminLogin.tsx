@@ -4,12 +4,12 @@ import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
+import { COOKIE_SESSION } from './session'
 
 const LOGIN_ADMIN_MUTATION = gql`
   mutation LoginAdmin($email: String!, $password: String!) {
     loginAdmin(input: { email: $email, password: $password }) {
       token
-      refreshToken
       admin {
         id
         email
@@ -34,8 +34,7 @@ function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
     try {
       const result = await login({ variables: { email, password } })
       const token = (result.data as any).loginAdmin.token
-      const refreshToken = (result.data as any).loginAdmin.refreshToken
-      localStorage.setItem('adminRefreshToken', refreshToken)
+      localStorage.setItem('adminRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       onLoginSuccess(token)
       setEmail('')
       setPassword('')

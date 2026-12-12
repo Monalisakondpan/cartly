@@ -51,4 +51,4 @@ export type AdminOwnerRow = { id: string; email: string; firstName: string; last
 export type AdminCustomerRow = { id: string; email: string; fullName: string }
 export type AdminOrderRow = { id: string; storeName: string; customerEmail: string; status: string; total: number }
 
-export type AuthResult = { token: string; refreshToken: string }
+export type AuthResult = { token: string }

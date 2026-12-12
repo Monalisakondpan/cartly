@@ -189,6 +189,8 @@ type Query struct {
 type RefreshPayload struct {
 	Token string `json:"token"`
 	// A new refresh token. The one sent in is revoked and can't be used again.
+	// Empty for the website (X-Cartly-Client: web), which gets it as an httpOnly
+	// cookie instead, out of reach of page scripts.
 	RefreshToken string `json:"refreshToken"`
 }
 

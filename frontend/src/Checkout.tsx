@@ -8,12 +8,12 @@ import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
 import { readCart, cartTotalCents, formatMoney, orderItems, toCents } from './cartUtils'
 import type { CartItem } from './cartUtils'
+import { COOKIE_SESSION } from './session'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
     registerCustomer(input: { email: $email, password: $password, fullName: $fullName }) {
       token
-      refreshToken
       customer {
         id
         email
@@ -26,7 +26,6 @@ const LOGIN_CUSTOMER_MUTATION = gql`
   mutation LoginCustomer($email: String!, $password: String!) {
     loginCustomer(input: { email: $email, password: $password }) {
       token
-      refreshToken
       customer {
         id
         email
@@ -93,18 +92,16 @@ function Checkout() {
           variables: { email, password, fullName },
         })
         const token = (result.data as any).registerCustomer.token
-        const refreshToken = (result.data as any).registerCustomer.refreshToken
         localStorage.setItem('customerToken', token)
-        localStorage.setItem('customerRefreshToken', refreshToken)
+        localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
         setCustomerToken(token)
       } else {
         const result = await loginCustomer({
           variables: { email, password },
         })
         const token = (result.data as any).loginCustomer.token
-        const refreshToken = (result.data as any).loginCustomer.refreshToken
         localStorage.setItem('customerToken', token)
-        localStorage.setItem('customerRefreshToken', refreshToken)
+        localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
         setCustomerToken(token)
       }
     } catch (err: any) {

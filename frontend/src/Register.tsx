@@ -6,6 +6,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import BackButton from './BackButton'
 import { COUNTRIES, DIAL_CODES } from './countries'
 import { validatePassword } from './utils/validation'
+import { COOKIE_SESSION } from './session'
 
 const REGISTER_MUTATION = gql`
   mutation Register(
@@ -39,7 +40,6 @@ const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
     login(input: { email: $email, password: $password }) {
       token
-      refreshToken
     }
   }
 `
@@ -48,7 +48,6 @@ const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
     registerCustomer(input: { email: $email, password: $password, fullName: $fullName }) {
       token
-      refreshToken
       customer {
         id
         email
@@ -107,8 +106,7 @@ function Register({ onLoginSuccess }: RegisterProps) {
       })
       const loginResult = await login({ variables: { email, password } })
       const token = (loginResult.data as any).login.token
-      const refreshToken = (loginResult.data as any).login.refreshToken
-      localStorage.setItem('refreshToken', refreshToken)
+      localStorage.setItem('refreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       onLoginSuccess(token)
       navigate('/dashboard')
     } catch (err) {
@@ -133,9 +131,8 @@ function Register({ onLoginSuccess }: RegisterProps) {
         variables: { email, password, fullName },
       })
       const token = (result.data as any).registerCustomer.token
-      const refreshToken = (result.data as any).registerCustomer.refreshToken
       localStorage.setItem('customerToken', token)
-      localStorage.setItem('customerRefreshToken', refreshToken)
+      localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       navigate('/explore')
     } catch (err) {
       console.error('Customer registration failed:', err)
