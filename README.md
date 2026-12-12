@@ -8,15 +8,15 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 180 automated tests (131 Go + 49 Vitest).
-- **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 220 automated tests (154 Go + 66 Vitest).
+- **Security by design:** JWT with refresh-token rotation in httpOnly cookies, a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
 - **Backend:** Go · GraphQL (gqlgen) · PostgreSQL · JWT Auth · bcrypt
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (131 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (49 tests)
+- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (66 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -72,7 +72,10 @@ Three completely separate account types — Owner (sellers), Customer (buyers), 
 Sellers create a store, manage categories, and run full CRUD on products — including image upload and AI-generated product descriptions (Groq).
 
 **Customer shopping flow**
-Browse stores → view product details → add to cart → checkout (with inline account creation/login) → place order. Orders are idempotent — accidental double-submission never creates duplicate orders. Stock is checked and updated atomically at order time.
+Browse stores → view product details → add to cart → checkout (with inline account creation/login) → place order. Orders are idempotent — accidental double-submission never creates duplicate orders. Stock is checked and updated atomically at order time. Customers see all their orders across stores on a **My Orders** page (store, date, items, status, total), paged 10 at a time.
+
+**Order handling**
+Sellers move orders forward only: pending → paid → shipped, and an order can be cancelled until it ships. Cancelling puts the items back into stock exactly once, even if two cancels race. Products that have been ordered are archived instead of deleted, so they disappear from the store but order history keeps them; their slug becomes free again.
 
 **AI store-audit agent (human in the loop)**
 An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog and proposes fixes: restock low-stock items, write missing descriptions, correct invalid prices. The agent never changes data on its own:
@@ -88,7 +91,9 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 
 ## Security
 - Parameterized SQL throughout — no string-concatenated queries
-- Every write is scoped to the authenticated user's own store, verified server-side against the database, not just their role
+- Every write is scoped to the authenticated user's own store, verified server-side against the database, not just their role. A product can only use a category of its own store
+- Slugs (stores, products, categories) must be lowercase letters, numbers and single hyphens, so they can't break links; names can't be blank
+- Product images must be files uploaded to Cartly itself: links to other sites (tracking pixels, unsafe content) are refused
 - Order placement validates and updates stock atomically within a single database transaction, so concurrent orders can't oversell inventory
 - Account creation and session-token issuance run as a single atomic operation
 - Per-client rate limiting (100 req/min, burst 20). `X-Forwarded-For` is only trusted from configured proxies, so clients can't pick their own bucket, and memory use is capped
@@ -99,9 +104,12 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - Every request gets an ID, returned in the `X-Request-ID` header, in each error and in every log line, so a user's error report can be matched to the exact server log
 - Bcrypt password hashing and short-lived (15 min) JWT access tokens. Parsing pins HS256 (no `alg: none` or algorithm switching) and requires an expiry, the Cartly issuer and a known role
 - The server refuses to start without a JWT secret of at least 32 characters, so a missing setting can never let anyone forge login tokens. Configuration problems are all reported at once on startup
+- The website keeps its 30-day refresh token in an **httpOnly, SameSite=Strict cookie** (one per role, scoped to `/query`, `Secure` over HTTPS), so no script on the page, including an injected one, can read it. The mobile apps receive it in the response body for secure storage
+- The website sends a strict **Content Security Policy** (only our own scripts, only our own API, no framing) and a Permissions-Policy on every page
+- **Per-account login lockout:** 5 wrong passwords within 15 minutes lock that login for 15 minutes, even from many IP addresses; a password reset lifts it. Unknown emails are counted the same way and take the same bcrypt time, so neither the answer, the lock nor the timing reveals which emails have accounts
 - Refresh tokens are stored only as SHA-256 hashes and are single-use: each refresh rotates the token inside a row-locked transaction, and replaying an old token (a sign it was stolen) ends every session of that account
 - Logout revokes the session on the server, "log out of all devices" ends every session of the account, and a password reset ends all existing sessions
-- Image uploads require a logged-in seller, are capped at 5 MB, are type-checked from their bytes (JPEG, PNG, GIF, WebP only) and are served with `nosniff` and a sandboxing CSP
+- Image uploads require a logged-in seller, are limited to 300 images / 500 MB per seller, are capped at 5 MB each, are type-checked from their bytes (JPEG, PNG, GIF, WebP only) and are served with `nosniff` and a sandboxing CSP
 - Password reset links are single-use (consumed atomically, so two requests racing with one link can't both succeed), expire after 1 hour, are invalidated when a newer link is sent, and are limited to one email per account per minute
 - The password policy (8–72 characters, upper and lower case, number, special character) is enforced on the server, not just in the browser
 - Input length validation, client and server side
@@ -113,6 +121,10 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - **Exact money:** totals are computed in integer cents and stored as `NUMERIC(10,2)`; prices must be positive with at most two decimals (19.999 is rejected, not rounded)
 - **Double-submit safe:** a checkout submitted twice at once places one order and returns it to both requests
 - **No N+1 queries:** order items for a whole list load in one query, and foreign keys are indexed
+- **Every list is paged:** orders, stores and the admin lists take `limit` (1–100, default 50) and `offset`, are priced by their limit in the query cost budget, and show 20 rows per page with Previous/Next on the website
+- **Unused images are cleaned up:** every upload is recorded against its seller, and an hourly job deletes images no product uses once they are 24 hours old (deleted products and stores, abandoned uploads)
+- **Fast first load:** each page is a separate file loaded on demand, so the main bundle is 335 kB instead of 533 kB
+- **Accessible forms:** every form label is linked to its field, so screen readers announce each field and clicking a label focuses it
 - **Server timeouts and graceful shutdown:** slow clients are cut off; on `SIGTERM` the server reports not-ready, stops taking new connections and lets in-flight requests finish before closing the database pool
 - **Health checks:** `/healthz` (process up) and `/readyz` (database reachable, 2 s timeout) for Docker, Kubernetes or a load balancer
 - **Bounded database use:** at most 20 connections, a 5 s connect timeout and a 30 s `statement_timeout`
@@ -219,8 +231,9 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **No payment processing** — order placement is fully functional, but no real payment gateway (e.g., Stripe) is integrated yet.
 - **Single-currency** — no multi-currency support.
 - **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
-- **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis.
-- **No customer order history yet** — customers get a confirmation after checkout (and by email), but there is no "my orders" page for them; sellers see all orders for their store.
+- **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis. (The per-account login lockout is stored in Postgres and is shared.)
+- **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
+- **The mobile app has not been reviewed yet** — the fixes above were made and tested for the backend and the website.
 - **No email verification** — accounts are active as soon as they are created.
 
 ## Why This Project
