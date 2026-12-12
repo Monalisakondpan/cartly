@@ -77,8 +77,8 @@ func main() {
 
 	http.Handle("/", playground.Handler("GraphQL playground", "/query"))
 	http.Handle("/query", corsHandler.Handler(limiter.Middleware(auth.Middleware(cfg.JWTSecret)(srv))))
-	http.HandleFunc("/upload", corsHandler.Handler(storage.NewUploadHandler(cfg.UploadBaseURL)).ServeHTTP)
-	http.Handle("/uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("./uploads"))))
+	http.Handle("/upload", corsHandler.Handler(limiter.Middleware(auth.Middleware(cfg.JWTSecret)(storage.NewUploadHandler(cfg.UploadBaseURL)))))
+	http.Handle("/uploads/", storage.NewFileServer())
 
 	zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
