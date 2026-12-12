@@ -111,9 +111,10 @@ function StoreDashboard() {
         <form onSubmit={handleCreate}>
           <h2>Create Your Store</h2>
           <div style={{ marginBottom: '12px' }}>
-            <label>Name:</label>
+            <label htmlFor="storedashboard-name">Name:</label>
             <br />
             <input
+              id="storedashboard-name"
               value={name}
               onChange={(e) => {
                 setName(e.target.value)
@@ -125,9 +126,10 @@ function StoreDashboard() {
             />
           </div>
           <div style={{ marginBottom: '12px' }}>
-            <label>Slug:</label>
+            <label htmlFor="storedashboard-slug">Slug:</label>
             <br />
             <input
+              id="storedashboard-slug"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
               required
@@ -137,9 +139,10 @@ function StoreDashboard() {
             <small style={{ color: 'var(--color-muted)' }}>{SLUG_HINT}</small>
           </div>
           <div style={{ marginBottom: '16px' }}>
-            <label>Description:</label>
+            <label htmlFor="storedashboard-description">Description:</label>
             <br />
             <input
+              id="storedashboard-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               style={{ width: '100%' }}
@@ -176,18 +179,20 @@ function StoreDashboard() {
         <form onSubmit={handleUpdate}>
           <h3>Edit Store</h3>
           <div style={{ marginBottom: '12px' }}>
-            <label>Name:</label>
+            <label htmlFor="storedashboard-name-2">Name:</label>
             <br />
             <input
+              id="storedashboard-name-2"
               value={name}
               onChange={(e) => setName(e.target.value)}
               style={{ width: '100%' }}
             />
           </div>
           <div style={{ marginBottom: '12px' }}>
-            <label>Slug:</label>
+            <label htmlFor="storedashboard-slug-2">Slug:</label>
             <br />
             <input
+              id="storedashboard-slug-2"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
               required
@@ -197,9 +202,10 @@ function StoreDashboard() {
             <small style={{ color: 'var(--color-muted)' }}>{SLUG_HINT}</small>
           </div>
           <div style={{ marginBottom: '16px' }}>
-            <label>Description:</label>
+            <label htmlFor="storedashboard-description-2">Description:</label>
             <br />
             <input
+              id="storedashboard-description-2"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               style={{ width: '100%' }}

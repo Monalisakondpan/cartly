@@ -76,9 +76,10 @@ function ForgotPassword() {
           </div>
           <form onSubmit={handleSubmit} autoComplete="off">
             <div style={{ marginBottom: '16px' }}>
-              <label>Email</label>
+              <label htmlFor="forgotpassword-email">Email</label>
               <br />
               <input
+                id="forgotpassword-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}

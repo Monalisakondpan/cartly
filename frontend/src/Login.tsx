@@ -127,9 +127,10 @@ function Login({ onLoginSuccess }: LoginProps) {
           </p>
           <form onSubmit={accountType === 'seller' ? handleSellerSubmit : handleCustomerSubmit} autoComplete="off">
             <div style={{ marginBottom: '14px' }}>
-              <label>Email</label>
+              <label htmlFor="login-email">Email</label>
               <br />
               <input
+                id="login-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -139,10 +140,11 @@ function Login({ onLoginSuccess }: LoginProps) {
               />
             </div>
             <div style={{ marginBottom: '8px' }}>
-              <label>Password</label>
+              <label htmlFor="login-password">Password</label>
               <br />
               <div style={{ position: 'relative' }}>
                 <input
+                  id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

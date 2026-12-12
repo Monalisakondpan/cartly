@@ -245,9 +245,10 @@ function Checkout() {
             <form onSubmit={handleAuth} autoComplete="off">
               {mode === 'register' && (
                 <div style={{ marginBottom: '12px' }}>
-                  <label>Full Name</label>
+                  <label htmlFor="checkout-full-name">Full Name</label>
                   <br />
                   <input
+                    id="checkout-full-name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     required
@@ -257,9 +258,10 @@ function Checkout() {
                 </div>
               )}
               <div style={{ marginBottom: '12px' }}>
-                <label>Email</label>
+                <label htmlFor="checkout-email">Email</label>
                 <br />
                 <input
+                  id="checkout-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -269,10 +271,11 @@ function Checkout() {
                 />
               </div>
               <div style={{ marginBottom: '16px' }}>
-                <label>Password</label>
+                <label htmlFor="checkout-password">Password</label>
                 <br />
                 <div style={{ position: 'relative' }}>
                   <input
+                    id="checkout-password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

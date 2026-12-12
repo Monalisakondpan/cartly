@@ -55,9 +55,10 @@ function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
           </p>
           <form onSubmit={handleSubmit} autoComplete="off">
             <div style={{ marginBottom: '14px' }}>
-              <label>Email</label>
+              <label htmlFor="adminlogin-email">Email</label>
               <br />
               <input
+                id="adminlogin-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -67,10 +68,11 @@ function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
               />
             </div>
             <div style={{ marginBottom: '20px' }}>
-              <label>Password</label>
+              <label htmlFor="adminlogin-password">Password</label>
               <br />
               <div style={{ position: 'relative' }}>
                 <input
+                  id="adminlogin-password"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
