@@ -58,3 +58,30 @@ func TestDeleteProduct_OrderedIsArchivedAndHistoryKept(t *testing.T) {
 		t.Error("deleting an already archived product should report not found")
 	}
 }
+
+func TestProduct_CannotUseAnotherStoresCategory(t *testing.T) {
+	mine := newOrderFixture(t, "cat-mine")
+	theirs := newOrderFixture(t, "cat-theirs")
+	ctx := context.Background()
+	var foreignCat, ownCat string
+	theirs.r.DB.QueryRow(ctx, `INSERT INTO categories (store_id, name, slug) VALUES ($1, 'Theirs', 'theirs') RETURNING id`, theirs.storeID).Scan(&foreignCat)
+	mine.r.DB.QueryRow(ctx, `INSERT INTO categories (store_id, name, slug) VALUES ($1, 'Mine', 'mine') RETURNING id`, mine.storeID).Scan(&ownCat)
+	mr := &mutationResolver{mine.r}
+	owner := contextAsOwner(mine.ownerID)
+
+	if _, err := mr.CreateProduct(owner, model.NewProduct{StoreID: mine.storeID, CategoryID: &foreignCat, Name: "X", Slug: "x", Price: 1, StockQuantity: 1}); err == nil {
+		t.Error("create with another store's category was accepted")
+	}
+	p, err := mr.CreateProduct(owner, model.NewProduct{StoreID: mine.storeID, CategoryID: &ownCat, Name: "Y", Slug: "y", Price: 1, StockQuantity: 1})
+	if err != nil {
+		t.Fatalf("own category rejected: %v", err)
+	}
+	if _, err := mr.UpdateProduct(owner, p.ID, model.UpdateProductInput{CategoryID: &foreignCat}); err == nil {
+		t.Error("update to another store's category was accepted")
+	}
+	var cat string
+	mine.r.DB.QueryRow(ctx, `SELECT category_id FROM products WHERE id = $1`, p.ID).Scan(&cat)
+	if cat != ownCat {
+		t.Errorf("category changed to %s", cat)
+	}
+}

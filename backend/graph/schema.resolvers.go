@@ -51,6 +51,9 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 	if err := validStock(input.StockQuantity); err != nil {
 		return nil, err
 	}
+	if err := r.checkCategory(ctx, input.CategoryID, input.StoreID); err != nil {
+		return nil, err
+	}
 
 	var product model.Product
 	err = r.DB.QueryRow(ctx,
@@ -215,6 +218,15 @@ func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input m
 	}
 	if input.StockQuantity != nil {
 		if err := validStock(*input.StockQuantity); err != nil {
+			return nil, err
+		}
+	}
+	if input.CategoryID != nil {
+		storeID, err := r.ownedProductStore(ctx, user.UserID, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := r.checkCategory(ctx, input.CategoryID, storeID); err != nil {
 			return nil, err
 		}
 	}

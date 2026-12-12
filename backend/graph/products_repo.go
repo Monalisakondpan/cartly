@@ -47,3 +47,35 @@ func (r *Resolver) removeProduct(ctx context.Context, ownerID, productID string)
 	}
 	return true, tx.Commit(ctx)
 }
+
+// checkCategory makes sure a category chosen for a product belongs to the
+// product's own store. Without it a seller could file products under
+// another store's category, breaking the separation between stores.
+func (r *Resolver) checkCategory(ctx context.Context, categoryID *string, storeID string) error {
+	if categoryID == nil || *categoryID == "" {
+		return nil
+	}
+	var ok bool
+	if err := r.DB.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM categories WHERE id = $1 AND store_id = $2)`, *categoryID, storeID,
+	).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.New(apperr.BadInput, "that category does not exist in your store")
+	}
+	return nil
+}
+
+// ownedProductStore returns the store of a live product owned by ownerID.
+func (r *Resolver) ownedProductStore(ctx context.Context, ownerID, productID string) (string, error) {
+	var storeID string
+	err := r.DB.QueryRow(ctx,
+		`SELECT p.store_id FROM products p JOIN stores s ON s.id = p.store_id
+		 WHERE p.id = $1 AND s.user_id = $2 AND p.archived_at IS NULL`, productID, ownerID,
+	).Scan(&storeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.New(apperr.NotFound, "product not found or unauthorized")
+	}
+	return storeID, err
+}
