@@ -10,7 +10,7 @@ const goodSecret = "0123456789abcdef0123456789abcdef" // 32 characters
 func validConfig() *Config {
 	return &Config{
 		DBHost: "localhost", DBPort: "5432", DBUser: "postgres", DBName: "cartly",
-		DBSSLMode: "disable", JWTSecret: goodSecret,
+		DBSSLMode: "disable", JWTSecret: goodSecret, AppEnv: "development",
 	}
 }
 
@@ -22,11 +22,11 @@ func TestValidate_AcceptsGoodConfig(t *testing.T) {
 
 func TestValidate_JWTSecret(t *testing.T) {
 	tests := map[string]string{
-		"":                "JWT_SECRET is not set",
-		"short-secret":    "must be at least 32",
-		goodSecret[:31]:   "must be at least 32",
-		"secret":          "must be at least 32",
-		"CHANGEME":        "must be at least 32",
+		"":              "JWT_SECRET is not set",
+		"short-secret":  "must be at least 32",
+		goodSecret[:31]: "must be at least 32",
+		"secret":        "must be at least 32",
+		"CHANGEME":      "must be at least 32",
 	}
 	for secret, want := range tests {
 		c := validConfig()
@@ -68,5 +68,28 @@ func TestLoad_FailsWithoutSecretAndTrimsValues(t *testing.T) {
 	}
 	if cfg.DBHost != "db.internal" || cfg.DBPort != "5432" || cfg.DBSSLMode != "disable" {
 		t.Errorf("unexpected defaults or trimming: %+v", cfg)
+	}
+}
+
+func TestValidate_AppEnv(t *testing.T) {
+	for env, ok := range map[string]bool{"development": true, "production": true, "": false, "prod": false, "staging": false} {
+		c := validConfig()
+		c.AppEnv = env
+		if err := c.Validate(); (err == nil) != ok {
+			t.Errorf("APP_ENV %q: valid=%v, got err %v", env, ok, err)
+		}
+	}
+}
+
+func TestTrustedProxyPrefixes(t *testing.T) {
+	c := validConfig()
+	c.TrustedProxies = "10.0.0.0/8, 192.168.1.5 ,::1"
+	got, err := c.TrustedProxyPrefixes()
+	if err != nil || len(got) != 3 || got[1].String() != "192.168.1.5/32" || got[2].String() != "::1/128" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	c.TrustedProxies = "10.0.0.0/8,not-an-ip"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "not-an-ip") {
+		t.Errorf("bad proxy entry must be rejected, got %v", err)
 	}
 }

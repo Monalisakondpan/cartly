@@ -6,13 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/99designs/gqlgen/graphql/handler"
-	"github.com/99designs/gqlgen/graphql/handler/extension"
-	"github.com/99designs/gqlgen/graphql/handler/lru"
-	"github.com/99designs/gqlgen/graphql/handler/transport"
 	"github.com/99designs/gqlgen/graphql/playground"
 	"github.com/rs/cors"
-	"github.com/vektah/gqlparser/v2/ast"
 
 	"cartly/backend/graph"
 	"cartly/backend/internal/auth"
@@ -40,15 +35,7 @@ func main() {
 	defer pool.Close()
 
 	resolver := &graph.Resolver{DB: pool, Config: cfg}
-	srv := handler.New(graph.NewExecutableSchema(graph.Config{Resolvers: resolver}))
-	srv.AddTransport(transport.Options{})
-	srv.AddTransport(transport.GET{})
-	srv.AddTransport(transport.POST{})
-	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
-	srv.Use(extension.Introspection{})
-	srv.Use(extension.AutomaticPersistedQuery{
-		Cache: lru.New[string](100),
-	})
+	srv := graph.NewServer(resolver, cfg.IsProduction())
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -77,13 +64,28 @@ func main() {
 		AllowCredentials: true,
 	})
 
-	limiter := ratelimit.New(100, 20)
+	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
+	limiter := ratelimit.New(100, 20, ratelimit.WithTrustedProxies(trusted))
 
-	http.Handle("/", playground.Handler("GraphQL playground", "/query"))
-	http.Handle("/query", corsHandler.Handler(limiter.Middleware(auth.Middleware(cfg.JWTSecret)(srv))))
+	if !cfg.IsProduction() {
+		http.Handle("/", playground.Handler("GraphQL playground", "/query"))
+	}
+	http.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, auth.Middleware(cfg.JWTSecret)(srv)))))
 	http.Handle("/upload", corsHandler.Handler(limiter.Middleware(auth.Middleware(cfg.JWTSecret)(storage.NewUploadHandler(cfg.UploadBaseURL)))))
 	http.Handle("/uploads/", storage.NewFileServer())
 
-	zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
+	if cfg.IsProduction() {
+		zlog.Info().Msgf("Listening on :%s (production: playground and introspection off)", port)
+	} else {
+		zlog.Info().Msgf("Connect to http://localhost:%s/ for GraphQL playground", port)
+	}
 	log.Fatal(http.ListenAndServe(":"+port, nil))
+}
+// maxBody rejects request bodies larger than n bytes, so one request cannot
+// make the server read an unbounded amount of data.
+func maxBody(n int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, n)
+		next.ServeHTTP(w, r)
+	})
 }

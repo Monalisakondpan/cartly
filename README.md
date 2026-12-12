@@ -8,15 +8,15 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 99 automated tests (71 Go + 28 Vitest).
-- **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting and server-side ownership checks on every write.
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 116 automated tests (88 Go + 28 Vitest).
+- **Security by design:** JWT with refresh-token rotation, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
 - **Backend:** Go · GraphQL (gqlgen) · PostgreSQL · JWT Auth · bcrypt
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (71 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (28 tests)
+- **Testing:** Go testing (88 tests, incl. PostgreSQL integration and a golden-set LLM eval) · Vitest + React Testing Library (28 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -47,7 +47,8 @@ backend/
     ├── ai/          # LLM agent, guardrails, retries, eval scoring
     ├── auth/        # JWT, password hashing, refresh/reset tokens
     ├── email/       # Transactional email (welcome, order confirmation, password reset)
-    ├── ratelimit/   # IP-based rate limiting
+    ├── gqlguard/    # GraphQL depth, width and repeated-field limits
+    ├── ratelimit/   # Per-client rate limiting (proxy-aware)
     ├── shipping/    # Package-size suggestion logic
     ├── storage/     # Image upload handling
     ├── logger/      # Structured JSON logging (zerolog)
@@ -84,7 +85,10 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - Every write is scoped to the authenticated user's own store, verified server-side against the database, not just their role
 - Order placement validates and updates stock atomically within a single database transaction, so concurrent orders can't oversell inventory
 - Account creation and session-token issuance run as a single atomic operation
-- IP-based rate limiting (100 req/min, burst 20)
+- Per-client rate limiting (100 req/min, burst 20). `X-Forwarded-For` is only trusted from configured proxies, so clients can't pick their own bucket, and memory use is capped
+- GraphQL operations are checked before any resolver runs: max nesting depth 6, max 10 top-level fields, and login, password-reset, order and AI mutations allowed once per request, so aliases can't turn one request into many password guesses
+- Query cost analysis: list fields are priced by the rows they can return, with a budget of 1,200 per operation. Product lists are capped at 100 rows, query documents at 5,000 tokens and request bodies at 1 MB
+- In production (`APP_ENV=production`) the GraphQL playground and schema introspection are switched off
 - Bcrypt password hashing and short-lived (15 min) JWT access tokens. Parsing pins HS256 (no `alg: none` or algorithm switching) and requires an expiry, the Cartly issuer and a known role
 - The server refuses to start without a JWT secret of at least 32 characters, so a missing setting can never let anyone forge login tokens. Configuration problems are all reported at once on startup
 - Refresh tokens are stored only as SHA-256 hashes and are single-use: each refresh rotates the token inside a row-locked transaction, and replaying an old token (a sign it was stolen) ends every session of that account
@@ -123,6 +127,8 @@ DB_SSLMODE=disable          # use require / verify-full for a remote database
 JWT_SECRET=                 # required, 32+ characters: openssl rand -hex 32
 GROQ_API_KEY=               # optional, enables the AI features
 FRONTEND_URL=http://localhost:5173
+APP_ENV=development         # production turns off the playground and introspection
+TRUSTED_PROXIES=             # load balancer IPs/CIDRs allowed to set X-Forwarded-For
 ```
 The server checks this on startup and refuses to run if `JWT_SECRET` or a database setting is missing. See `internal/config/config.go` for every variable.
 
@@ -131,7 +137,7 @@ Then:
 cd backend
 go run cmd/server/main.go
 ```
-Runs on http://localhost:8080 — GraphQL Playground available at the root.
+Runs on http://localhost:8080 — GraphQL Playground available at the root in development.
 
 Admin accounts have no self-serve signup by design. Create one directly in the database:
 ```sql

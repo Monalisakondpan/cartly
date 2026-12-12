@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/netip"
 	"os"
 	"strings"
 
@@ -31,6 +32,36 @@ type Config struct {
 	UploadBaseURL string
 	// FrontendURL is the website's address, used in links inside emails.
 	FrontendURL string
+	// AppEnv is "development" or "production". Production turns off the
+	// GraphQL playground and schema introspection.
+	AppEnv string
+	// TrustedProxies is a comma-separated list of proxy IPs or CIDRs (e.g. a
+	// load balancer). Only requests from these may set X-Forwarded-For.
+	TrustedProxies string
+}
+
+// IsProduction reports whether the server runs in production mode.
+func (c *Config) IsProduction() bool { return c.AppEnv == "production" }
+
+// TrustedProxyPrefixes parses TrustedProxies. A bare IP becomes a /32 or /128.
+func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(c.TrustedProxies, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES entry %q is not an IP or CIDR", part)
+		}
+		out = append(out, netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen()))
+	}
+	return out, nil
 }
 
 // Load reads the configuration from the environment (and .env if present)
@@ -42,18 +73,20 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		DBHost:        env("DB_HOST", ""),
-		DBPort:        env("DB_PORT", "5432"),
-		DBUser:        env("DB_USER", ""),
-		DBPassword:    os.Getenv("DB_PASSWORD"),
-		DBName:        env("DB_NAME", ""),
-		DBSSLMode:     env("DB_SSLMODE", "disable"),
-		JWTSecret:     os.Getenv("JWT_SECRET"),
-		GroqAPIKey:    os.Getenv("GROQ_API_KEY"),
-		SMTPEmail:     os.Getenv("SMTP_EMAIL"),
-		SMTPPassword:  os.Getenv("SMTP_PASSWORD"),
-		UploadBaseURL: env("UPLOAD_BASE_URL", "http://localhost:8080"),
-		FrontendURL:   env("FRONTEND_URL", "http://localhost:5173"),
+		DBHost:         env("DB_HOST", ""),
+		DBPort:         env("DB_PORT", "5432"),
+		DBUser:         env("DB_USER", ""),
+		DBPassword:     os.Getenv("DB_PASSWORD"),
+		DBName:         env("DB_NAME", ""),
+		DBSSLMode:      env("DB_SSLMODE", "disable"),
+		JWTSecret:      os.Getenv("JWT_SECRET"),
+		GroqAPIKey:     os.Getenv("GROQ_API_KEY"),
+		SMTPEmail:      os.Getenv("SMTP_EMAIL"),
+		SMTPPassword:   os.Getenv("SMTP_PASSWORD"),
+		UploadBaseURL:  env("UPLOAD_BASE_URL", "http://localhost:8080"),
+		FrontendURL:    env("FRONTEND_URL", "http://localhost:5173"),
+		AppEnv:         strings.ToLower(env("APP_ENV", "development")),
+		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -88,6 +121,13 @@ func (c *Config) Validate() error {
 	}
 	if !allowedSSLModes[c.DBSSLMode] {
 		errs = append(errs, fmt.Errorf("DB_SSLMODE %q is not valid; use disable, require, verify-ca or verify-full", c.DBSSLMode))
+	}
+
+	if c.AppEnv != "development" && c.AppEnv != "production" {
+		errs = append(errs, fmt.Errorf("APP_ENV %q is not valid; use development or production", c.AppEnv))
+	}
+	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		errs = append(errs, err)
 	}
 
 	if len(errs) > 0 {
