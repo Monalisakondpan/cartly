@@ -24,6 +24,7 @@ const ForgotPassword = lazy(() => import('./ForgotPassword'))
 const ResetPassword = lazy(() => import('./ResetPassword'))
 const CustomerOrders = lazy(() => import('./CustomerOrders'))
 const Account = lazy(() => import('./Account'))
+const NotFound = lazy(() => import('./NotFound'))
 
 function PageLoading() {
   return (
@@ -162,6 +163,7 @@ function App() {
               )
             }
           />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

@@ -5,6 +5,7 @@ import { gql } from '@apollo/client'
 import type { Store, Product } from './apiTypes'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import NotFound from './NotFound'
 import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORE_BY_SLUG_QUERY = gql`
@@ -54,8 +55,13 @@ function Storefront() {
   const cartCount = countCart(`cart_${slug}`)
 
   if (storeLoading) return <p style={{ textAlign: 'center', marginTop: '60px' }}>Loading store...</p>
-  if (storeError || !store)
-    return <p style={{ textAlign: 'center', marginTop: '60px' }}>Store not found.</p>
+  if (storeError)
+    return (
+      <p role="alert" style={{ textAlign: 'center', marginTop: '60px' }}>
+        Could not load this store: {storeError.message}
+      </p>
+    )
+  if (!store) return <NotFound />
 
   const products = productsData?.products || []
 
