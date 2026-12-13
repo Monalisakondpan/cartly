@@ -16,7 +16,7 @@ import {
   Platform,
   Alert,
 } from 'react-native'
-import { UPLOAD_URL } from '../config'
+import { UPLOAD_URL, imageUri } from '../config'
 import { getValidToken } from '../session'
 import { tokenStore } from '../tokenStore'
 
@@ -223,7 +223,7 @@ export default function ProductFormScreen() {
             {uploading ? (
               <ActivityIndicator color="#FF6600" />
             ) : imageUrl ? (
-              <Image source={{ uri: imageUrl }} style={styles.previewImage} />
+              <Image source={{ uri: imageUri(imageUrl) }} style={styles.previewImage} />
             ) : (
               <Text style={styles.imagePickerText}>Tap to upload image</Text>
             )}

@@ -18,6 +18,7 @@ import {
 import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
+import { imageUri } from '../../../config'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -175,7 +176,7 @@ export default function CheckoutScreen() {
             {items.map((item) => (
               <View key={item.id} style={styles.summaryRow}>
                 {item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.summaryImage} />
+                  <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.summaryImage} />
                 ) : (
                   <View style={styles.summaryImagePlaceholder} />
                 )}

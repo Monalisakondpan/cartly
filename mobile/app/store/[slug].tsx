@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity, Image } from 'react-native'
+import { imageUri } from '../../config'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -95,7 +96,7 @@ export default function StorefrontScreen() {
                 onPress={() => router.push(`/store/${slug}/product/${item.slug}` as any)}
               >
                 {item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.productImage} />
+                  <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.productImage} />
                 ) : (
                   <View style={styles.imagePlaceholder} />
                 )}

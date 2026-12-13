@@ -14,6 +14,7 @@ import {
 } from 'react-native'
 import { logoutSession } from '../session'
 import { tokenStore } from '../tokenStore'
+import { imageUri } from '../config'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -260,7 +261,7 @@ export default function DashboardScreen() {
           products.map((item) => (
             <TouchableOpacity key={item.id} style={styles.productRow} onPress={() => handleEditProduct(item)}>
               {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.productImage} />
+                <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.productImage} />
               ) : (
                 <View style={styles.productImagePlaceholder} />
               )}

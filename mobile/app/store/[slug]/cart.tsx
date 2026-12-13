@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react'
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Image } from 'react-native'
+import { imageUri } from '../../../config'
 
 type CartItem = {
   id: string
@@ -63,7 +64,7 @@ export default function CartScreen() {
               renderItem={({ item }) => (
                 <View style={styles.itemRow}>
                   {item.imageUrl ? (
-                    <Image source={{ uri: item.imageUrl }} style={styles.itemImage} />
+                    <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.itemImage} />
                   ) : (
                     <View style={styles.itemImagePlaceholder} />
                   )}

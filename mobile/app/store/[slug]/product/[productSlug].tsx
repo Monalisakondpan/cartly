@@ -13,6 +13,7 @@ import {
   ScrollView,
   Alert,
 } from 'react-native'
+import { imageUri } from '../../../../config'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -122,7 +123,7 @@ export default function ProductDetailScreen() {
       </View>
       <ScrollView style={styles.container}>
         {product.imageUrl ? (
-          <Image source={{ uri: product.imageUrl }} style={styles.image} />
+          <Image source={{ uri: imageUri(product.imageUrl) }} style={styles.image} />
         ) : (
           <View style={styles.imagePlaceholder} />
         )}
