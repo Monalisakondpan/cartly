@@ -242,8 +242,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
         setDescription(generated)
       }
     } catch (err) {
-      console.error('AI description generation failed:', err)
-      alert('Failed to generate description. Please try again.')
+      alert(`Could not generate a description: ${err instanceof Error ? err.message : 'please try again.'}`)
     }
   }
 
