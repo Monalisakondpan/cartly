@@ -328,7 +328,7 @@ export default function DashboardScreen() {
           </View>
           {editingCategory ? (
             <TouchableOpacity onPress={resetCategoryForm} accessibilityRole="button">
-              <Text style={styles.cancelEditText}>Renaming "{editingCategory.name}" · Cancel</Text>
+              <Text style={styles.cancelEditText}>Renaming “{editingCategory.name}” · Cancel</Text>
             </TouchableOpacity>
           ) : null}
           <View style={styles.tagRow}>
