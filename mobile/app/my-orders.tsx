@@ -119,9 +119,14 @@ export default function MyOrdersScreen() {
     <View style={styles.wrapper}>
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">My Orders</Text>
-        <TouchableOpacity onPress={handleLogout} accessibilityRole="button">
-          <Text style={styles.headerLink}>Log out</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          <TouchableOpacity onPress={() => router.push('/account?role=customer' as any)} accessibilityRole="button">
+            <Text style={styles.headerLink}>Account</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleLogout} accessibilityRole="button">
+            <Text style={styles.headerLink}>Log out</Text>
+          </TouchableOpacity>
+        </View>
       </View>
       <FlatList
         data={orders}

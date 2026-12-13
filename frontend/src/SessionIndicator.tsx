@@ -1,6 +1,8 @@
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import { Link } from 'react-router-dom'
 import type { Me } from './apiTypes'
+import { accountPath } from './accountSession'
 
 const ME_QUERY = gql`
   query Me {
@@ -33,9 +35,13 @@ function SessionIndicator({ token }: SessionIndicatorProps) {
   const displayName = me.name || me.email
 
   return (
-    <span style={{ fontSize: '13px', color: 'white', opacity: 0.85 }}>
+    <Link
+      to={accountPath(me.role)}
+      title="Account settings"
+      style={{ fontSize: '13px', color: 'white', opacity: 0.85 }}
+    >
       {displayName} ({roleLabel})
-    </span>
+    </Link>
   )
 }
 
