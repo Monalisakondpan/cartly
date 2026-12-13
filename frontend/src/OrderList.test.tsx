@@ -40,4 +40,19 @@ describe('OrderList', () => {
     await userEvent.selectOptions(screen.getByLabelText('Status of order 1'), 'cancelled')
     expect(update).not.toHaveBeenCalled()
   })
+
+  it('shows where to ship each order and how to reach the buyer', () => {
+    const withAddress = {
+      ...order('1', 'paid'),
+      customerEmail: 'asha@example.com',
+      shipping: { fullName: 'Asha Rao', phone: '+91 98765 43210', line1: '12 MG Road', line2: null, city: 'Bengaluru', postalCode: '560001', country: 'India' },
+    }
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { myOrders: [withAddress, order('2', 'shipped')] }, loading: false, refetch }))
+    render(<OrderList />)
+    expect(screen.getByText('Asha Rao')).toBeInTheDocument()
+    expect(screen.getByText('Bengaluru 560001')).toBeInTheDocument()
+    expect(screen.getByText('Phone: +91 98765 43210')).toBeInTheDocument()
+    expect(screen.getByText('Email: asha@example.com')).toBeInTheDocument()
+    expect(screen.getByText(/No address \(placed before/)).toBeInTheDocument()
+  })
 })

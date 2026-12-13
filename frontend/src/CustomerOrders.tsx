@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
+import { DeliveryDetails } from './ShippingForm'
+import type { ShippingAddress } from './shipping'
 import { ORDERS_PAGE_SIZE } from './pagination'
 
 const CUSTOMER_ORDERS_QUERY = gql`
@@ -13,6 +15,15 @@ const CUSTOMER_ORDERS_QUERY = gql`
       createdAt
       status
       total
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         id
         productName
@@ -30,6 +41,7 @@ export type CustomerOrder = {
   status: string
   total: number
   items: { id: string; productName: string | null; quantity: number; priceAtPurchase: number }[]
+  shipping?: ShippingAddress | null
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -107,6 +119,7 @@ function CustomerOrders() {
                     </li>
                   ))}
                 </ul>
+                <DeliveryDetails shipping={o.shipping} />
                 <p style={{ margin: 0 }}>
                   <strong>Total: ${Number(o.total).toFixed(2)}</strong>
                 </p>

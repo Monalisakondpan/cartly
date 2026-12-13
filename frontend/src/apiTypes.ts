@@ -1,3 +1,4 @@
+import type { ShippingAddress } from './shipping'
 // Shapes of the GraphQL query results the pages read. Typing useQuery with
 // these lets `tsc -b` (and so `npm run build`) check how the data is used.
 
@@ -26,7 +27,14 @@ export type Category = { id: string; name: string; slug: string }
 
 export type OrderItem = { productId: string; productName?: string | null; quantity: number; priceAtPurchase: number }
 
-export type Order = { id: string; status: string; total: number; items: OrderItem[] }
+export type Order = {
+  id: string
+  status: string
+  total: number
+  items: OrderItem[]
+  shipping?: ShippingAddress | null
+  customerEmail?: string | null
+}
 
 export type Me = { email: string; role: string; name?: string | null }
 

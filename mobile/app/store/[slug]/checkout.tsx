@@ -20,6 +20,8 @@ import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 import { imageUri } from '../../../config'
 import { type CartItem, cartTotalCents, formatMoney, parseCart } from '../../../cart'
+import { ShippingFields } from '../../../components/delivery'
+import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from '../../../shipping'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -50,8 +52,13 @@ const STORE_ID_QUERY = gql`
 `
 
 const CREATE_ORDER_MUTATION = gql`
-  mutation CreateOrder($storeId: ID!, $items: [OrderItemInput!]!, $idempotencyKey: String) {
-    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey }) {
+  mutation CreateOrder(
+    $storeId: ID!
+    $items: [OrderItemInput!]!
+    $idempotencyKey: String
+    $shipping: ShippingAddressInput!
+  ) {
+    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping }) {
       id
       status
       total
@@ -73,6 +80,7 @@ export default function CheckoutScreen() {
   const [customerToken, setCustomerToken] = useState<string | null>(null)
   const [orderResult, setOrderResult] = useState<any>(null)
   const [errorMsg, setErrorMsg] = useState('')
+  const [shipping, setShipping] = useState<ShippingAddress>(emptyAddress)
 
   const cartKey = `cart_${slug}`
 
@@ -117,6 +125,11 @@ export default function CheckoutScreen() {
 
   const handlePlaceOrder = async () => {
     if (placing.current) return
+    const problem = addressError(shipping)
+    if (problem) {
+      setErrorMsg(problem)
+      return
+    }
     placing.current = true
     setErrorMsg('')
     try {
@@ -137,6 +150,7 @@ export default function CheckoutScreen() {
           storeId,
           items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
           idempotencyKey,
+          shipping: cleanAddress(shipping),
         },
         context: { headers: { authorization: `Bearer ${customerToken}` } },
       })
@@ -254,6 +268,7 @@ export default function CheckoutScreen() {
           ) : (
             <View style={styles.authCard}>
               <Text style={styles.loggedInText}>Logged in as customer</Text>
+              <ShippingFields value={shipping} onChange={setShipping} />
               <TouchableOpacity style={styles.placeOrderButton} onPress={handlePlaceOrder} disabled={ordering}>
                 {ordering ? (
                   <ActivityIndicator color="#fff" />

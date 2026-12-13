@@ -7,6 +7,8 @@ import { tokenStore } from '../tokenStore'
 import { logoutSession } from '../session'
 import { ErrorNotice } from '../components/error-notice'
 import { formatMoney } from '../cart'
+import { DeliveryDetails } from '../components/delivery'
+import type { ShippingAddress } from '../shipping'
 
 export const PAGE_SIZE = 10
 
@@ -18,6 +20,15 @@ const CUSTOMER_ORDERS_QUERY = gql`
       createdAt
       status
       total
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         id
         productName
@@ -35,6 +46,7 @@ type Order = {
   status: string
   total: number
   items: { id: string; productName: string | null; quantity: number; priceAtPurchase: number }[]
+  shipping?: ShippingAddress | null
 }
 
 const STATUS_LABELS: Record<string, string> = { pending: 'Pending', paid: 'Paid', shipped: 'Shipped', cancelled: 'Cancelled' }
@@ -131,6 +143,7 @@ export default function MyOrdersScreen() {
                 {it.productName ?? 'Product'} × {it.quantity} — {formatMoney(Math.round(it.priceAtPurchase * 100))} each
               </Text>
             ))}
+            <DeliveryDetails shipping={item.shipping} />
             <Text style={styles.total}>Total: {formatMoney(Math.round(item.total * 100))}</Text>
           </View>
         )}

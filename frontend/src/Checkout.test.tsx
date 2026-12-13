@@ -27,6 +27,15 @@ function renderCheckout(slug = 'demo') {
   )
 }
 
+async function fillAddress() {
+  await userEvent.type(screen.getByLabelText('Recipient name'), 'Asha Rao')
+  await userEvent.type(screen.getByLabelText('Phone'), '+91 98765 43210')
+  await userEvent.type(screen.getByLabelText('Address line 1'), ' 12 MG Road ')
+  await userEvent.type(screen.getByLabelText('City'), 'Bengaluru')
+  await userEvent.type(screen.getByLabelText('Postal code'), '560001')
+  await userEvent.type(screen.getByLabelText('Country'), 'India')
+}
+
 describe('Checkout', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -46,6 +55,7 @@ describe('Checkout', () => {
     createOrder.mockResolvedValue({ data: { createOrder: { id: '100', status: 'pending', total: 59.97 } } })
     renderCheckout()
     expect(screen.getAllByText('$59.97')).toHaveLength(2) // line total and order total
+    await fillAddress()
     await userEvent.click(screen.getByText('Place Order'))
 
     await screen.findByText('Order Placed!')
@@ -54,6 +64,15 @@ describe('Checkout', () => {
     expect(vars.storeId).toBe('42')
     expect(vars.items).toEqual([{ productId: '5', quantity: 3 }])
     expect(vars.idempotencyKey).toBeTruthy()
+    expect(vars.shipping).toEqual({
+      fullName: 'Asha Rao',
+      phone: '+91 98765 43210',
+      line1: '12 MG Road',
+      line2: null,
+      city: 'Bengaluru',
+      postalCode: '560001',
+      country: 'India',
+    })
     expect(localStorage.getItem('cart_demo')).toBeNull()
   })
 
@@ -63,6 +82,7 @@ describe('Checkout', () => {
       .mockResolvedValueOnce({ data: { createOrder: { id: '101', status: 'pending', total: 59.97 } } })
     renderCheckout()
 
+    await fillAddress()
     await userEvent.click(screen.getByText('Place Order'))
     expect(await screen.findByText(/insufficient stock/)).toBeInTheDocument()
     await userEvent.click(screen.getByText('Place Order'))
@@ -77,6 +97,7 @@ describe('Checkout', () => {
     localStorage.setItem(`cart_${hostile}`, JSON.stringify([{ id: '5', name: 'Mug', price: 1, quantity: 1 }]))
     createOrder.mockResolvedValue({ data: { createOrder: { id: '1', status: 'pending', total: 1 } } })
     renderCheckout(encodeURIComponent(hostile))
+    await fillAddress()
     await userEvent.click(screen.getByText('Place Order'))
     await waitFor(() => expect(query).toHaveBeenCalled())
     const call = query.mock.calls[0][0]
@@ -87,8 +108,22 @@ describe('Checkout', () => {
   it('tells the user when the store is gone', async () => {
     query.mockResolvedValue({ data: { storeBySlug: null } })
     renderCheckout()
+    await fillAddress()
     await userEvent.click(screen.getByText('Place Order'))
     expect(await screen.findByText('This store no longer exists.')).toBeInTheDocument()
+    expect(createOrder).not.toHaveBeenCalled()
+  })
+
+  it('asks for a delivery address before sending the order', async () => {
+    renderCheckout()
+    await userEvent.click(screen.getByText('Place Order'))
+    expect(await screen.findByText('Recipient name is required')).toBeInTheDocument()
+    await fillAddress()
+    await userEvent.clear(screen.getByLabelText('Phone'))
+    await userEvent.type(screen.getByLabelText('Phone'), 'call me')
+    await userEvent.click(screen.getByText('Place Order'))
+    expect(await screen.findByText(/Enter a phone number/)).toBeInTheDocument()
+    expect(query).not.toHaveBeenCalled()
     expect(createOrder).not.toHaveBeenCalled()
   })
 })

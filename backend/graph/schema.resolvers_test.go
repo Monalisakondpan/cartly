@@ -135,7 +135,8 @@ func TestCreateOrder_RejectsInsufficientStock(t *testing.T) {
 	testCtx := contextAsCustomer(customerID)
 
 	_, err = mr.CreateOrder(testCtx, model.NewOrder{
-		StoreID: storeID,
+		StoreID:  storeID,
+		Shipping: testAddress(),
 		Items: []*model.OrderItemInput{
 			{ProductID: productID, Quantity: 10},
 		},
@@ -188,7 +189,8 @@ func TestCreateOrder_DecrementsStockOnSuccess(t *testing.T) {
 	testCtx := contextAsCustomer(customerID)
 
 	order, err := mr.CreateOrder(testCtx, model.NewOrder{
-		StoreID: storeID,
+		StoreID:  storeID,
+		Shipping: testAddress(),
 		Items: []*model.OrderItemInput{
 			{ProductID: productID, Quantity: 4},
 		},

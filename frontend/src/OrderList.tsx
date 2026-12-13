@@ -3,6 +3,7 @@ import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Order } from './apiTypes'
 import Pager from './Pager'
+import { DeliveryDetails } from './ShippingForm'
 import { PAGE_SIZE, splitPage } from './pagination'
 
 const MY_ORDERS_QUERY = gql`
@@ -11,6 +12,16 @@ const MY_ORDERS_QUERY = gql`
       id
       status
       total
+      customerEmail
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         productId
         productName
@@ -100,6 +111,8 @@ function OrderList() {
                 ))}
               </select>
             </div>
+
+            <DeliveryDetails shipping={order.shipping} email={order.customerEmail} />
 
             {order.items.map((item, i) => (
               <div

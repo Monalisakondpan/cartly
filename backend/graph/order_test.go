@@ -61,7 +61,7 @@ func (f *orderFixture) product(t *testing.T, slug, price string, stock int) stri
 }
 
 func (f *orderFixture) order(items ...*model.OrderItemInput) (*model.Order, error) {
-	return (&mutationResolver{f.r}).CreateOrder(contextAsCustomer(f.customerID), model.NewOrder{StoreID: f.storeID, Items: items})
+	return (&mutationResolver{f.r}).CreateOrder(contextAsCustomer(f.customerID), model.NewOrder{StoreID: f.storeID, Items: items, Shipping: testAddress()})
 }
 
 func (f *orderFixture) stock(t *testing.T, id string) int {

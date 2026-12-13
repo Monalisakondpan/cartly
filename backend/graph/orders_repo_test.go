@@ -60,14 +60,14 @@ func TestCreateOrder_IdempotencyKeyIsPerCustomer(t *testing.T) {
 
 	// Place A's order with the key.
 	keyed, err := (&mutationResolver{a.r}).CreateOrder(contextAsCustomer(a.customerID),
-		model.NewOrder{StoreID: a.storeID, IdempotencyKey: &key, Items: []*model.OrderItemInput{{ProductID: p, Quantity: 1}}})
+		model.NewOrder{StoreID: a.storeID, IdempotencyKey: &key, Shipping: testAddress(), Items: []*model.OrderItemInput{{ProductID: p, Quantity: 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// Customer B sends the same key: must NOT receive A's order.
 	got, err := (&mutationResolver{b.r}).CreateOrder(contextAsCustomer(b.customerID),
-		model.NewOrder{StoreID: a.storeID, IdempotencyKey: &key, Items: []*model.OrderItemInput{{ProductID: p, Quantity: 1}}})
+		model.NewOrder{StoreID: a.storeID, IdempotencyKey: &key, Shipping: testAddress(), Items: []*model.OrderItemInput{{ProductID: p, Quantity: 1}}})
 	if got != nil && got.ID == keyed.ID {
 		t.Fatalf("customer B received customer A's order %s", keyed.ID)
 	}
@@ -92,7 +92,7 @@ func TestCreateOrder_SimultaneousDoubleSubmitPlacesOneOrder(t *testing.T) {
 			defer wg.Done()
 			<-start
 			o, err := (&mutationResolver{f.r}).CreateOrder(contextAsCustomer(f.customerID),
-				model.NewOrder{StoreID: f.storeID, IdempotencyKey: &key, Items: []*model.OrderItemInput{{ProductID: p, Quantity: 2}}})
+				model.NewOrder{StoreID: f.storeID, IdempotencyKey: &key, Shipping: testAddress(), Items: []*model.OrderItemInput{{ProductID: p, Quantity: 2}}})
 			if err != nil {
 				errs <- err
 				return

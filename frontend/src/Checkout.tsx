@@ -3,6 +3,8 @@ import type { FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
+import { ShippingForm } from './ShippingForm'
+import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from './shipping'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
@@ -36,8 +38,13 @@ const LOGIN_CUSTOMER_MUTATION = gql`
 `
 
 const CREATE_ORDER_MUTATION = gql`
-  mutation CreateOrder($storeId: ID!, $items: [OrderItemInput!]!, $idempotencyKey: String) {
-    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey }) {
+  mutation CreateOrder(
+    $storeId: ID!
+    $items: [OrderItemInput!]!
+    $idempotencyKey: String
+    $shipping: ShippingAddressInput!
+  ) {
+    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping }) {
       id
       status
       total
@@ -72,6 +79,7 @@ function Checkout() {
   )
   const [orderResult, setOrderResult] = useState<PlacedOrder | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
+  const [shipping, setShipping] = useState<ShippingAddress>(emptyAddress)
 
   const cartKey = `cart_${slug}`
 
@@ -118,8 +126,14 @@ function Checkout() {
     }
   }
 
-  const handlePlaceOrder = async () => {
+  const handlePlaceOrder = async (e: FormEvent) => {
+    e.preventDefault()
     setErrorMsg('')
+    const problem = addressError(shipping)
+    if (problem) {
+      setErrorMsg(problem)
+      return
+    }
     const idempotencyKey = orderKeyFor(cartKey, items)
     try {
       // The slug comes from the URL, so it is sent as a variable, never
@@ -140,6 +154,7 @@ function Checkout() {
           storeId,
           items: orderItems(items),
           idempotencyKey,
+          shipping: cleanAddress(shipping),
         },
         context: {
           headers: {
@@ -327,9 +342,12 @@ function Checkout() {
             <p style={{ fontSize: '13px', color: 'var(--color-muted)', marginBottom: '10px' }}>
               Logged in as <strong>{email || 'customer'}</strong>
             </p>
-            <button onClick={handlePlaceOrder} disabled={ordering} style={{ width: '100%' }}>
-              {ordering ? 'Placing order...' : 'Place Order'}
-            </button>
+            <form onSubmit={handlePlaceOrder} noValidate>
+              <ShippingForm value={shipping} onChange={setShipping} />
+              <button type="submit" disabled={ordering} style={{ width: '100%' }}>
+                {ordering ? 'Placing order...' : 'Place Order'}
+              </button>
+            </form>
           </div>
         )}
 

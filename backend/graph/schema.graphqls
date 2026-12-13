@@ -169,6 +169,10 @@ type Order {
   status: String!
   total: Float!
   items: [OrderItem!]!
+  "Delivery address. Null only for orders placed before addresses were collected."
+  shipping: ShippingAddress
+  "The buyer's email, so the seller can contact them about delivery."
+  customerEmail: String
 }
 extend type Query {
   "The logged-in customer's orders across all stores, newest first. limit 1-100 (default 50)."
@@ -178,6 +182,27 @@ input NewOrder {
   storeId: ID!
   items: [OrderItemInput!]!
   idempotencyKey: String
+  "Where to deliver the order. Required: without it the seller can't ship."
+  shipping: ShippingAddressInput!
+}
+input ShippingAddressInput {
+  fullName: String!
+  phone: String!
+  line1: String!
+  line2: String
+  city: String!
+  postalCode: String!
+  country: String!
+}
+"Delivery address saved with the order, so later changes can't rewrite past orders."
+type ShippingAddress {
+  fullName: String!
+  phone: String!
+  line1: String!
+  line2: String
+  city: String!
+  postalCode: String!
+  country: String!
 }
 extend type Mutation {
   createOrder(input: NewOrder!): Order!

@@ -441,6 +441,10 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 	if err := validOrderItems(input.Items); err != nil {
 		return nil, err
 	}
+	ship := input.Shipping
+	if err := validShipping(ship); err != nil {
+		return nil, err
+	}
 
 	type lineItem struct {
 		productID string
@@ -497,10 +501,12 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 
 	var order model.Order
 	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key)
-		 VALUES ($1, $2, 'pending', $3, $4)
+		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key,
+		     ship_full_name, ship_phone, ship_line1, ship_line2, ship_city, ship_postal_code, ship_country)
+		 VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 RETURNING id, store_id, customer_id, status, total`,
 		input.StoreID, user.UserID, total.String(), input.IdempotencyKey,
+		ship.FullName, ship.Phone, ship.Line1, ship.Line2, ship.City, ship.PostalCode, ship.Country,
 	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
 	if hasKey && isDuplicateIdempotencyKey(err) {
 		// The same checkout was submitted twice at once and the other request
@@ -538,8 +544,14 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		return nil, err
 	}
 
+	order.Shipping = &model.ShippingAddress{
+		FullName: ship.FullName, Phone: ship.Phone, Line1: ship.Line1, Line2: ship.Line2,
+		City: ship.City, PostalCode: ship.PostalCode, Country: ship.Country,
+	}
+
 	var customerEmail, customerName string
 	if emailErr := r.DB.QueryRow(ctx, `SELECT email, full_name FROM customers WHERE id = $1`, user.UserID).Scan(&customerEmail, &customerName); emailErr == nil {
+		order.CustomerEmail = &customerEmail
 		r.Mailer.SendAsync(customerEmail, email.OrderConfirmation(customerName, order.ID, total.String()), "order_confirmation")
 	}
 

@@ -5,6 +5,8 @@ import { useRouter, useFocusEffect } from 'expo-router'
 import { tokenStore } from '../tokenStore'
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
 import { canMoveTo, orderItemName, statusChoices } from '../orderStatus'
+import { DeliveryDetails } from '../components/delivery'
+import type { ShippingAddress } from '../shipping'
 import { formatMoney } from '../cart'
 import { Pager } from '../components/pager'
 import { PAGE_SIZE, pageOf } from '../paging'
@@ -17,6 +19,16 @@ const MY_ORDERS_QUERY = gql`
       id
       status
       total
+      customerEmail
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         id
         productId
@@ -38,7 +50,14 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
 `
 
 type OrderItem = { id: string; productId: string; productName: string | null; quantity: number; priceAtPurchase: number }
-type Order = { id: string; status: string; total: number; items: OrderItem[] }
+type Order = {
+  id: string
+  status: string
+  total: number
+  items: OrderItem[]
+  shipping?: ShippingAddress | null
+  customerEmail?: string | null
+}
 
 export default function OrdersScreen() {
   const router = useRouter()
@@ -118,6 +137,7 @@ export default function OrdersScreen() {
         renderItem={({ item }) => (
           <View style={styles.orderCard}>
             <Text style={styles.orderTitle}>Order #{item.id}</Text>
+            <DeliveryDetails shipping={item.shipping} email={item.customerEmail} />
             {item.items.map((li) => (
               <Text key={li.id} style={styles.itemText}>
                 {orderItemName(li)} × {li.quantity} — {formatMoney(Math.round(li.priceAtPurchase * 100) * li.quantity)}
