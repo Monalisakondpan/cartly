@@ -116,7 +116,7 @@ export default function AdminDashboardScreen() {
   const handleDeleteStore = (storeId: string, storeName: string) => {
     Alert.alert(
       'Delete Store',
-      `Delete "${storeName}"? This permanently removes all its products, categories, and orders.`,
+      `Delete "${storeName}"? The store and its products disappear and the seller's account is deleted. Unshipped orders are cancelled; all orders are kept for the customers and the records.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

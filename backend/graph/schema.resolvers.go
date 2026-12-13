@@ -590,46 +590,18 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 	defer tx.Rollback(ctx)
 
 	var storeID string
-	err = tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID)
-	if err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID); err != nil {
 		return false, apperr.New(apperr.NotFound, "store not found")
 	}
-
-	_, err = tx.Exec(ctx,
-		`DELETE FROM order_items
-		 USING orders
-		 WHERE order_items.order_id = orders.id
-		   AND orders.store_id = $1`,
-		storeID,
-	)
+	// Closed, not deleted: the orders stay for the customers and the records.
+	cancelled, err := closeStore(ctx, tx, storeID)
 	if err != nil {
 		return false, err
 	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM orders WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM products WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM categories WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM stores WHERE id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-
+	zlog.Info().Str("store_id", storeID).Int64("orders_cancelled", cancelled).Msg("store closed by its seller")
 	return true, nil
 }
 
@@ -685,43 +657,29 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 	}
 	defer tx.Rollback(ctx)
 
-	var ownerID string
-	err = tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, storeID).Scan(&ownerID)
-	if err != nil {
+	var ownerID *string
+	if err := tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1 AND closed_at IS NULL`, storeID).Scan(&ownerID); err != nil {
 		return false, apperr.New(apperr.NotFound, "store not found")
 	}
-
-	_, err = tx.Exec(ctx,
-		`DELETE FROM order_items USING orders WHERE order_items.order_id = orders.id AND orders.store_id = $1`,
-		storeID,
-	)
+	// The store is closed and its orders kept; only the seller's account
+	// is deleted, and its sessions ended.
+	cancelled, err := closeStore(ctx, tx, storeID)
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM orders WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
+	if ownerID != nil {
+		if err := auth.RevokeAllRefreshTokens(ctx, tx, *ownerID, "owner"); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, *ownerID); err != nil {
+			return false, err
+		}
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM products WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM categories WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM stores WHERE id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, ownerID)
-	if err != nil {
-		return false, err
-	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
+	zlog.Info().Str("store_id", storeID).Str("admin_id", user.UserID).Int64("orders_cancelled", cancelled).
+		Msg("store closed and seller account deleted by admin")
 	return true, nil
 }
 
@@ -1019,7 +977,7 @@ func (r *queryResolver) Categories(ctx context.Context, storeID string) ([]*mode
 func (r *queryResolver) StoreBySlug(ctx context.Context, slug string) (*model.Store, error) {
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL`,
 		slug,
 	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
@@ -1183,7 +1141,7 @@ func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats
 	// One round trip instead of four.
 	var stats model.PlatformStats
 	err := r.DB.QueryRow(ctx, `SELECT
-		(SELECT COUNT(*) FROM stores),
+		(SELECT COUNT(*) FROM stores WHERE closed_at IS NULL),
 		(SELECT COUNT(*) FROM users WHERE role = 'owner'),
 		(SELECT COUNT(*) FROM customers),
 		(SELECT COUNT(*) FROM orders)`,
@@ -1201,7 +1159,7 @@ func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32)
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {

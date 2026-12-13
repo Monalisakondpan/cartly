@@ -99,7 +99,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
   const handleDeleteStore = async (storeId: string, storeName: string) => {
     const confirmed = window.confirm(
-      `Delete "${storeName}"? This permanently removes the store with all its products, categories and orders, and the seller's account. This cannot be undone.`
+      `Delete "${storeName}"? The store and its products disappear and the seller's account is deleted. Orders that haven't shipped are cancelled; all orders are kept for the customers and the records. This cannot be undone.`
     )
     if (!confirmed) return
 

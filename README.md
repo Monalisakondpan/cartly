@@ -87,7 +87,7 @@ An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog 
 5. **Tracing:** each run logs structured JSON (zerolog) with a run ID, attempts, latency, and counts of accepted, blocked and already-pending proposals. Each blocked proposal is logged with the reason.
 
 **Admin dashboard**
-Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store removes everything that belongs to it in one transaction: its products, categories and orders (with their items), and the seller's account itself. Customer accounts are kept.
+Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store **closes** it in one transaction instead of erasing it: the store and its products disappear from Cartly, orders that haven't shipped are cancelled, and the seller's account is deleted, but every order is kept, so customers keep their history and the platform keeps its sales records. The database itself refuses to delete a store that has orders, and a seller whose store is open can't be deleted. Sellers can close their own store the same way, keep their account and open a new one; a closed store's web address becomes free again.
 
 ## Security
 - Parameterized SQL throughout — no string-concatenated queries
