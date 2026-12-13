@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 220 automated tests (154 Go + 66 Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 257 automated tests (154 Go + 66 web Vitest + 37 mobile Vitest).
 - **Security by design:** JWT with refresh-token rotation in httpOnly cookies, a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (66 tests)
+- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (66 web tests) · Vitest for the mobile app (37 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -203,7 +203,16 @@ cd mobile
 npm install
 npx expo start
 ```
-Scan the QR code with the Expo Go app on your phone. Update `mobile/config.ts` with your machine's local network IP so your phone can reach the backend.
+Scan the QR code with the Expo Go app on your phone. In development the app finds the backend on the same computer that runs `npx expo start` (port 8080), so no IP address needs editing. To point it elsewhere, copy `mobile/.env.example` to `mobile/.env` and set `EXPO_PUBLIC_API_URL` (or only `EXPO_PUBLIC_API_PORT`, e.g. `8090` for the Docker demo). Release builds require `EXPO_PUBLIC_API_URL` and should use `https`.
+
+What the mobile app does:
+- **Sessions:** tokens live in the device's secure storage (Keychain / Keystore via `expo-secure-store`) and are refreshed automatically before they expire; logout revokes the session on the server
+- **Checkout:** one order per checkout even on a double tap (a per-cart idempotency key), quantities limited to 1–1,000 and to stock, totals in exact cents
+- **Customers:** My Orders with paging, forgot password
+- **Sellers:** create a store, manage products and categories with input checks, move orders only along the allowed status steps (with confirmation before cancelling), and review the **AI Store Audit** proposals (Approve / Reject)
+- **Admins:** platform stats and paged lists of stores, sellers, customers and orders
+- **Errors are shown, not hidden:** every screen shows a readable message with a Try again button
+- **Accessibility:** every text field and the show/hide password buttons have screen-reader names (checked by a test)
 
 ## Testing
 ```bash
@@ -214,8 +223,12 @@ go test ./...
 # Web frontend
 cd frontend
 npm run test
+
+# Mobile app
+cd mobile
+npm test
 ```
-CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions. The backend job builds the schema with the migration tool, runs the tests with the race detector and uploads a coverage report; the frontend job runs the full production build (`npm run build`), so a type error fails CI. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
+CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions. The backend job builds the schema with the migration tool, runs the tests with the race detector and uploads a coverage report; the frontend job runs the full production build (`npm run build`), so a type error fails CI; the mobile job type-checks, lints with zero warnings allowed and runs its unit tests. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
 
 ### Agent tests and evaluation
 - **Unit tests** (`internal/ai/agent_test.go`) run the agent against a fake LLM server: retry on 503/429, recovery from malformed JSON, giving up after max retries, no retry on 401, and blocking hallucinated proposals.
@@ -233,7 +246,7 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
 - **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis. (The per-account login lockout is stored in Postgres and is shared.)
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
-- **The mobile app has not been reviewed yet** — the fixes above were made and tested for the backend and the website.
+- **Mobile tests cover logic, not taps** — the mobile unit tests check sessions, storage, checkout keys, cart maths, validation and labels; screens are checked by hand in Expo Go, as there are no device (end-to-end) tests yet.
 - **No email verification** — accounts are active as soon as they are created.
 
 ## Why This Project
