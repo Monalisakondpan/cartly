@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { cartCount as countCart } from './cartUtils'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -52,10 +53,7 @@ function Storefront() {
   })
 
   useEffect(() => {
-    const cartKey = `cart_${slug}`
-    const stored = JSON.parse(localStorage.getItem(cartKey) || '[]')
-    const count = stored.reduce((sum: number, item: any) => sum + item.quantity, 0)
-    setCartCount(count)
+    setCartCount(countCart(`cart_${slug}`))
   }, [slug])
 
   if (storeLoading) return <p style={{ textAlign: 'center', marginTop: '60px' }}>Loading store...</p>

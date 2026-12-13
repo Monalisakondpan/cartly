@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { readCart, normalizeQuantity, cartTotalCents, formatMoney, orderItems, MAX_QUANTITY } from './cartUtils'
+import { readCart, normalizeQuantity, cartTotalCents, formatMoney, orderItems, MAX_QUANTITY, addToCart, cartCount, orderKeyFor, clearOrderKey } from './cartUtils'
 
 describe('normalizeQuantity', () => {
   it('keeps whole numbers in range', () => {
@@ -52,5 +52,50 @@ describe('readCart', () => {
 describe('orderItems', () => {
   it('sends only product IDs and valid quantities', () => {
     expect(orderItems([{ id: '9', name: 'x', price: 1, quantity: 0 }])).toEqual([{ productId: '9', quantity: 1 }])
+  })
+})
+
+describe('addToCart', () => {
+  const mug = { id: '7', name: 'Mug', price: 12.5, imageUrl: null, stockQuantity: 3 }
+  beforeEach(() => localStorage.clear())
+
+  it('never puts more in the cart than is in stock, counting what is already there', () => {
+    expect(addToCart('cart_s', mug, 2)).toEqual({ added: 2, inCart: 2 })
+    expect(addToCart('cart_s', mug, 2)).toEqual({ added: 1, inCart: 3 })
+    expect(addToCart('cart_s', mug, 1)).toEqual({ added: 0, inCart: 3 })
+    expect(cartCount('cart_s')).toBe(3)
+  })
+
+  it('adds nothing when out of stock', () => {
+    expect(addToCart('cart_s', { ...mug, stockQuantity: 0 }, 1)).toEqual({ added: 0, inCart: 0 })
+    expect(localStorage.getItem('cart_s')).toBeNull()
+  })
+
+  it('replaces a damaged saved cart instead of crashing', () => {
+    localStorage.setItem('cart_s', '{not json')
+    expect(cartCount('cart_s')).toBe(0)
+    expect(addToCart('cart_s', mug, 1)).toEqual({ added: 1, inCart: 1 })
+  })
+})
+
+describe('orderKeyFor', () => {
+  const a = { id: '1', name: 'A', price: 1, quantity: 2 }
+  const b = { id: '2', name: 'B', price: 1, quantity: 1 }
+  beforeEach(() => sessionStorage.clear())
+
+  it('reuses the key for the same cart, in any order', () => {
+    const k = orderKeyFor('cart_s', [a, b])
+    expect(orderKeyFor('cart_s', [b, a])).toBe(k)
+  })
+
+  it('gives a changed cart a new key', () => {
+    const k = orderKeyFor('cart_s', [a, b])
+    expect(orderKeyFor('cart_s', [{ ...a, quantity: 3 }, b])).not.toBe(k)
+  })
+
+  it('starts fresh after an order is placed', () => {
+    const k = orderKeyFor('cart_s', [a])
+    clearOrderKey('cart_s')
+    expect(orderKeyFor('cart_s', [a])).not.toBe(k)
   })
 })
