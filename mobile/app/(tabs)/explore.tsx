@@ -4,10 +4,12 @@ import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity }
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { tokenStore } from '../../tokenStore'
+import { Pager } from '../../components/pager'
+import { PAGE_SIZE, pageOf } from '../../paging'
 
 const STORES_QUERY = gql`
-  query Stores {
-    stores {
+  query Stores($limit: Int, $offset: Int) {
+    stores(limit: $limit, offset: $offset) {
       id
       name
       slug
@@ -29,7 +31,9 @@ type StoresData = {
 
 export default function ExploreStoresScreen() {
   const router = useRouter()
-  const { data, loading, error } = useQuery<StoresData>(STORES_QUERY)
+  const [offset, setOffset] = useState(0)
+  const { data, loading, error } = useQuery<StoresData>(STORES_QUERY, { variables: { limit: PAGE_SIZE + 1, offset } })
+  const storesPage = pageOf(data?.stores)
   const [isCustomer, setIsCustomer] = useState(false)
   useFocusEffect(
     useCallback(() => {
@@ -72,7 +76,7 @@ export default function ExploreStoresScreen() {
       </View>
       <FlatList
         style={styles.list}
-        data={data?.stores || []}
+        data={storesPage.items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         renderItem={({ item }) => (
@@ -89,6 +93,8 @@ export default function ExploreStoresScreen() {
           <Text style={styles.emptyText}>No stores yet. Check back soon!</Text>
         }
         ListFooterComponent={
+          <>
+          <Pager offset={offset} hasNext={storesPage.hasNext} onChange={setOffset} />
           <View style={styles.footer}>
             <TouchableOpacity onPress={() => router.push('/terms' as any)}>
               <Text style={styles.footerLink}>Terms</Text>
@@ -100,6 +106,7 @@ export default function ExploreStoresScreen() {
               <Text style={styles.footerLink}>Admin</Text>
             </TouchableOpacity>
           </View>
+          </>
         }
       />
     </View>
