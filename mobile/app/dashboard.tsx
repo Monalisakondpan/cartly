@@ -207,6 +207,9 @@ export default function DashboardScreen() {
           <TouchableOpacity onPress={() => router.push('/store-audit' as any)} accessibilityRole="button">
             <Text style={styles.ordersText}>AI Audit</Text>
           </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/store-settings' as any)} accessibilityRole="button">
+            <Text style={styles.ordersText}>Store</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/account?role=owner' as any)} accessibilityRole="button">
             <Text style={styles.ordersText}>Account</Text>
           </TouchableOpacity>
