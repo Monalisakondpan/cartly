@@ -12,8 +12,8 @@ import {
 } from 'react-native'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { saveSession } from '../session'
 
 const LOGIN_ADMIN_MUTATION = gql`
   mutation LoginAdmin($email: String!, $password: String!) {
@@ -38,8 +38,7 @@ export default function AdminLoginScreen() {
     try {
       const result = await loginAdmin({ variables: { email, password } })
       const data: any = result.data
-      await AsyncStorage.setItem('adminToken', data.loginAdmin.token)
-      await AsyncStorage.setItem('adminRefreshToken', data.loginAdmin.refreshToken)
+      await saveSession('admin', data.loginAdmin.token, data.loginAdmin.refreshToken)
       router.replace('/admin-dashboard')
     } catch (err: any) {
       setErrorMsg(err.message)
@@ -58,6 +57,7 @@ export default function AdminLoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="Email"
+            accessibilityLabel="Email"
             placeholderTextColor="#9a9a9a"
             value={email}
             onChangeText={setEmail}
@@ -69,13 +69,19 @@ export default function AdminLoginScreen() {
             <TextInput
               style={styles.passwordInput}
               placeholder="Password"
+              accessibilityLabel="Password"
               placeholderTextColor="#9a9a9a"
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
             />
-            <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-              <Text>{showPassword ? '🙈' : '👁️'}</Text>
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <Text importantForAccessibility="no" accessibilityElementsHidden>{showPassword ? '🙈' : '👁️'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -84,6 +90,12 @@ export default function AdminLoginScreen() {
           </TouchableOpacity>
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          <TouchableOpacity
+            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: 'admin' } })}
+            accessibilityRole="link"
+          >
+            <Text style={styles.errorText}>Forgot your password?</Text>
+          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

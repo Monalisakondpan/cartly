@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter, useFocusEffect } from 'expo-router'
 import {
   View,
@@ -12,8 +11,15 @@ import {
   Image,
   TextInput,
   ScrollView,
+  Alert,
 } from 'react-native'
 import { logoutSession } from '../session'
+import { tokenStore } from '../tokenStore'
+import { imageUri } from '../config'
+import { errorMessage } from '../errors'
+import { nameError, slugError, slugify } from '../validation'
+import { ErrorNotice } from '../components/error-notice'
+import { CreateStoreForm } from '../components/create-store-form'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -85,7 +91,7 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     const loadToken = async () => {
-      const stored = await AsyncStorage.getItem('token')
+      const stored = await tokenStore.get('token')
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) {
@@ -93,9 +99,9 @@ export default function DashboardScreen() {
       }
     }
     loadToken()
-  }, [])
+  }, [router])
 
-  const { data: storeData, loading: storeLoading } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY, {
+  const { data: storeData, loading: storeLoading, error: storeError, refetch: refetchStore } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY, {
     skip: !token,
     context: { headers: { authorization: `Bearer ${token}` } },
   })
@@ -131,11 +137,11 @@ export default function DashboardScreen() {
         refetchProducts()
         refetchCategories()
       }
-    }, [store])
+    }, [store, refetchCategories, refetchProducts])
   )
 
   const handleLogout = async () => {
-    await logoutSession('token', 'refreshToken')
+    await logoutSession('owner')
     router.replace('/')
   }
 
@@ -160,7 +166,12 @@ export default function DashboardScreen() {
   }
 
   const handleAddCategory = async () => {
-    if (!store || !newCategoryName || !newCategorySlug) return
+    if (!store) return
+    const problem = nameError(newCategoryName, 'Category name', 100) ?? slugError(newCategorySlug)
+    if (problem) {
+      Alert.alert('Check the category', problem)
+      return
+    }
     try {
       await createCategory({
         variables: { storeId: store.id, name: newCategoryName, slug: newCategorySlug },
@@ -169,7 +180,7 @@ export default function DashboardScreen() {
       setNewCategorySlug('')
       refetchCategories()
     } catch (err) {
-      console.error('Failed to create category:', err)
+      Alert.alert('Could not add the category', errorMessage(err))
     }
   }
 
@@ -181,21 +192,20 @@ export default function DashboardScreen() {
     )
   }
 
-  if (!store) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.errorText}>You don't have a store yet.</Text>
-      </View>
-    )
-  }
+  if (storeError) return <ErrorNotice error={storeError} onRetry={() => refetchStore()} />
+
+  if (!store) return <CreateStoreForm token={token} onCreated={() => refetchStore()} />
 
   return (
     <View style={styles.wrapper}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Dashboard</Text>
         <View style={styles.headerButtons}>
-          <TouchableOpacity onPress={() => router.push('/orders' as any)}>
+          <TouchableOpacity onPress={() => router.push('/orders' as any)} accessibilityRole="button">
             <Text style={styles.ordersText}>Orders</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/store-audit' as any)} accessibilityRole="button">
+            <Text style={styles.ordersText}>AI Audit</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>
             <Text style={styles.logoutText}>Logout</Text>
@@ -216,16 +226,21 @@ export default function DashboardScreen() {
             <TextInput
               style={[styles.input, styles.categoryInput]}
               placeholder="Name"
+              accessibilityLabel="Name"
               placeholderTextColor="#9a9a9a"
               value={newCategoryName}
-              onChangeText={setNewCategoryName}
+              onChangeText={(text) => {
+                setNewCategoryName(text)
+                if (!newCategorySlug || newCategorySlug === slugify(newCategoryName)) setNewCategorySlug(slugify(text))
+              }}
             />
             <TextInput
               style={[styles.input, styles.categoryInput]}
               placeholder="Slug"
+              accessibilityLabel="Slug"
               placeholderTextColor="#9a9a9a"
               value={newCategorySlug}
-              onChangeText={setNewCategorySlug}
+              onChangeText={(text) => setNewCategorySlug(text.toLowerCase())}
               autoCapitalize="none"
             />
             <TouchableOpacity style={styles.addCategoryButton} onPress={handleAddCategory} disabled={creatingCategory}>
@@ -260,7 +275,7 @@ export default function DashboardScreen() {
           products.map((item) => (
             <TouchableOpacity key={item.id} style={styles.productRow} onPress={() => handleEditProduct(item)}>
               {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.productImage} />
+                <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.productImage} />
               ) : (
                 <View style={styles.productImagePlaceholder} />
               )}

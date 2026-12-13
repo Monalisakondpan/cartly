@@ -1,19 +1,26 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter, useFocusEffect } from 'expo-router'
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native'
+import { tokenStore } from '../tokenStore'
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
+import { canMoveTo, orderItemName, statusChoices } from '../orderStatus'
+import { formatMoney } from '../cart'
+import { Pager } from '../components/pager'
+import { PAGE_SIZE, pageOf } from '../paging'
+import { errorMessage } from '../errors'
+import { ErrorNotice } from '../components/error-notice'
 
 const MY_ORDERS_QUERY = gql`
-  query MyOrders {
-    myOrders {
+  query MyOrders($limit: Int, $offset: Int) {
+    myOrders(limit: $limit, offset: $offset) {
       id
       status
       total
       items {
         id
         productId
+        productName
         quantity
         priceAtPurchase
       }
@@ -30,9 +37,7 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
   }
 `
 
-const STATUS_OPTIONS = ['pending', 'paid', 'shipped', 'cancelled']
-
-type OrderItem = { id: string; productId: string; quantity: number; priceAtPurchase: number }
+type OrderItem = { id: string; productId: string; productName: string | null; quantity: number; priceAtPurchase: number }
 type Order = { id: string; status: string; total: number; items: OrderItem[] }
 
 export default function OrdersScreen() {
@@ -41,15 +46,17 @@ export default function OrdersScreen() {
   const [tokenLoaded, setTokenLoaded] = useState(false)
 
   useEffect(() => {
-    AsyncStorage.getItem('token').then((stored) => {
+    tokenStore.get('token').then((stored) => {
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) router.replace('/login')
     })
-  }, [])
+  }, [router])
 
-  const { data, loading, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
+  const [offset, setOffset] = useState(0)
+  const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
     skip: !token,
+    variables: { limit: PAGE_SIZE + 1, offset },
     context: { headers: { authorization: `Bearer ${token}` } },
   })
 
@@ -60,16 +67,28 @@ export default function OrdersScreen() {
   useFocusEffect(
     useCallback(() => {
       if (token) refetch()
-    }, [token])
+    }, [token, refetch])
   )
 
-  const handleStatusChange = async (orderId: string, status: string) => {
+  const changeStatus = async (orderId: string, status: string) => {
     try {
       await updateStatus({ variables: { orderId, status } })
-      refetch()
-    } catch (err) {
-      console.error('Failed to update order status:', err)
+    } catch (err: any) {
+      Alert.alert('Could not change the status', errorMessage(err))
     }
+    refetch()
+  }
+
+  const handleStatusChange = (order: Order, status: string) => {
+    if (!canMoveTo(order.status, status)) return
+    if (status === 'cancelled') {
+      Alert.alert(`Cancel order #${order.id}?`, 'Its items go back into stock. This cannot be undone.', [
+        { text: 'Keep order', style: 'cancel' },
+        { text: 'Cancel order', style: 'destructive', onPress: () => changeStatus(order.id, status) },
+      ])
+      return
+    }
+    changeStatus(order.id, status)
   }
 
   if (!tokenLoaded || loading) {
@@ -80,7 +99,10 @@ export default function OrdersScreen() {
     )
   }
 
-  const orders = data?.myOrders || []
+  if (error && !data) return <ErrorNotice error={error} onRetry={() => refetch()} />
+
+  const ordersPage = pageOf(data?.myOrders)
+  const orders = ordersPage.items
 
   return (
     <View style={styles.wrapper}>
@@ -91,23 +113,28 @@ export default function OrdersScreen() {
         style={styles.container}
         data={orders}
         keyExtractor={(item) => item.id}
+        ListFooterComponent={<Pager offset={offset} hasNext={ordersPage.hasNext} onChange={setOffset} />}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => (
           <View style={styles.orderCard}>
             <Text style={styles.orderTitle}>Order #{item.id}</Text>
             {item.items.map((li) => (
               <Text key={li.id} style={styles.itemText}>
-                Product #{li.productId} × {li.quantity} — ${(li.priceAtPurchase * li.quantity).toFixed(2)}
+                {orderItemName(li)} × {li.quantity} — {formatMoney(Math.round(li.priceAtPurchase * 100) * li.quantity)}
               </Text>
             ))}
-            <Text style={styles.totalText}>Total: ${item.total}</Text>
+            <Text style={styles.totalText}>Total: {formatMoney(Math.round(item.total * 100))}</Text>
 
             <View style={styles.statusRow}>
-              {STATUS_OPTIONS.map((status) => (
+              {statusChoices(item.status).map((status) => (
                 <TouchableOpacity
                   key={status}
                   style={[styles.statusButton, item.status === status && styles.statusButtonActive]}
-                  onPress={() => handleStatusChange(item.id, status)}
+                  onPress={() => handleStatusChange(item, status)}
+                  disabled={item.status === status}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: item.status === status, disabled: item.status === status }}
+                  accessibilityLabel={item.status === status ? `Status: ${status}` : `Mark order ${item.id} as ${status}`}
                 >
                   <Text
                     style={[styles.statusButtonText, item.status === status && styles.statusButtonTextActive]}

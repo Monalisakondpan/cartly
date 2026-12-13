@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as ImagePicker from 'expo-image-picker'
 import {
   View,
@@ -17,7 +16,11 @@ import {
   Platform,
   Alert,
 } from 'react-native'
-import { UPLOAD_URL } from '../config'
+import { UPLOAD_URL, imageUri } from '../config'
+import { getValidToken } from '../session'
+import { tokenStore } from '../tokenStore'
+import { errorMessage } from '../errors'
+import { SLUG_HINT, productFormError, slugify } from '../validation'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -94,7 +97,7 @@ export default function ProductFormScreen() {
   const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
-    AsyncStorage.getItem('token').then(setToken)
+    tokenStore.get('token').then(setToken)
   }, [])
 
   const { data: storeData } = useQuery<{ myStore: { id: string } }>(MY_STORE_QUERY, {
@@ -139,7 +142,7 @@ export default function ProductFormScreen() {
 
       // The backend only accepts uploads from a logged-in store owner. Content-Type
       // is left unset so fetch adds the multipart boundary itself.
-      const token = await AsyncStorage.getItem('token')
+      const token = await getValidToken('owner')
       const response = await fetch(UPLOAD_URL, {
         method: 'POST',
         body: formData,
@@ -152,7 +155,7 @@ export default function ProductFormScreen() {
       }
       setImageUrl(json.url)
     } catch (err) {
-      Alert.alert('Upload failed', 'Could not upload image.')
+      Alert.alert('Upload failed', errorMessage(err, 'Could not upload the image.'))
     } finally {
       setUploading(false)
     }
@@ -168,24 +171,29 @@ export default function ProductFormScreen() {
       const generated = (result.data as any)?.generateProductDescription
       if (generated) setDescription(generated)
     } catch (err) {
-      Alert.alert('Error', 'Failed to generate description.')
+      Alert.alert('Could not write a description', errorMessage(err))
     }
   }
 
   const handleSubmit = async () => {
     setErrorMsg('')
+    const problem = productFormError({ name, slug, price, stockQuantity, weightGrams, description })
+    if (problem) {
+      setErrorMsg(problem)
+      return
+    }
     try {
       if (isEditing) {
         await updateProduct({
           variables: {
             id: params.id,
-            name,
+            name: name.trim(),
             slug,
             description,
-            price: parseFloat(price),
-            stockQuantity: parseInt(stockQuantity),
+            price: Number(price),
+            stockQuantity: Number(stockQuantity),
             imageUrl: imageUrl || null,
-            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+            weightGrams: weightGrams ? Number(weightGrams) : null,
           },
         })
       } else {
@@ -193,13 +201,13 @@ export default function ProductFormScreen() {
         await createProduct({
           variables: {
             storeId,
-            name,
+            name: name.trim(),
             slug,
             description,
-            price: parseFloat(price),
-            stockQuantity: parseInt(stockQuantity),
+            price: Number(price),
+            stockQuantity: Number(stockQuantity),
             imageUrl: imageUrl || null,
-            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+            weightGrams: weightGrams ? Number(weightGrams) : null,
           },
         })
       }
@@ -222,18 +230,24 @@ export default function ProductFormScreen() {
             {uploading ? (
               <ActivityIndicator color="#FF6600" />
             ) : imageUrl ? (
-              <Image source={{ uri: imageUrl }} style={styles.previewImage} />
+              <Image source={{ uri: imageUri(imageUrl) }} style={styles.previewImage} />
             ) : (
               <Text style={styles.imagePickerText}>Tap to upload image</Text>
             )}
           </TouchableOpacity>
 
-          <TextInput style={styles.input} placeholder="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={setName} />
-          <TextInput style={styles.input} placeholder="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={setSlug} autoCapitalize="none" />
+          <TextInput style={styles.input} placeholder="Name" accessibilityLabel="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={(text) => {
+            setName(text)
+            // Suggest a slug from the name until the seller edits it.
+            if (!slug || slug === slugify(name)) setSlug(slugify(text))
+          }} />
+          <TextInput style={styles.input} placeholder="Slug" accessibilityLabel="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={(text) => setSlug(text.toLowerCase())} autoCapitalize="none" autoCorrect={false} maxLength={100} />
+          <Text style={styles.hint}>{SLUG_HINT}</Text>
 
           <TextInput
             style={[styles.input, styles.textArea]}
             placeholder="Description"
+            accessibilityLabel="Description"
             placeholderTextColor="#9a9a9a"
             value={description}
             onChangeText={setDescription}
@@ -244,6 +258,7 @@ export default function ProductFormScreen() {
             <TextInput
               style={[styles.input, styles.aiInput]}
               placeholder="AI Keywords (optional)"
+              accessibilityLabel="AI Keywords (optional)"
               placeholderTextColor="#9a9a9a"
               value={keywords}
               onChangeText={setKeywords}
@@ -253,9 +268,9 @@ export default function ProductFormScreen() {
             </TouchableOpacity>
           </View>
 
-          <TextInput style={styles.input} placeholder="Price" placeholderTextColor="#9a9a9a" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
-          <TextInput style={styles.input} placeholder="Stock Quantity" placeholderTextColor="#9a9a9a" value={stockQuantity} onChangeText={setStockQuantity} keyboardType="number-pad" />
-          <TextInput style={styles.input} placeholder="Weight (grams)" placeholderTextColor="#9a9a9a" value={weightGrams} onChangeText={setWeightGrams} keyboardType="number-pad" />
+          <TextInput style={styles.input} placeholder="Price" accessibilityLabel="Price" placeholderTextColor="#9a9a9a" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+          <TextInput style={styles.input} placeholder="Stock Quantity" accessibilityLabel="Stock Quantity" placeholderTextColor="#9a9a9a" value={stockQuantity} onChangeText={setStockQuantity} keyboardType="number-pad" />
+          <TextInput style={styles.input} placeholder="Weight (grams)" accessibilityLabel="Weight (grams)" placeholderTextColor="#9a9a9a" value={weightGrams} onChangeText={setWeightGrams} keyboardType="number-pad" />
 
           <TouchableOpacity style={styles.submitButton} onPress={handleSubmit} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{isEditing ? 'Save Changes' : 'Add Product'}</Text>}
@@ -269,6 +284,7 @@ export default function ProductFormScreen() {
 }
 
 const styles = StyleSheet.create({
+  hint: { color: '#6B6B6B', fontSize: 12, marginTop: -6, marginBottom: 12 },
   wrapper: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     backgroundColor: '#111111',

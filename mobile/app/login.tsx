@@ -12,8 +12,8 @@ import {
 } from 'react-native'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { saveSession } from '../session'
 
 const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
@@ -50,14 +50,12 @@ export default function LoginScreen() {
       if (accountType === 'seller') {
         const result = await login({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('token', data.login.token)
-        await AsyncStorage.setItem('refreshToken', data.login.refreshToken)
+        await saveSession('owner', data.login.token, data.login.refreshToken)
         router.replace('/dashboard')
       } else {
         const result = await loginCustomer({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.loginCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.loginCustomer.refreshToken)
+        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
         router.replace('/explore' as any)
       }
     } catch (err: any) {
@@ -95,6 +93,7 @@ export default function LoginScreen() {
           <TextInput
             style={styles.input}
             placeholder="Email"
+            accessibilityLabel="Email"
             placeholderTextColor="#9a9a9a"
             value={email}
             onChangeText={setEmail}
@@ -106,13 +105,19 @@ export default function LoginScreen() {
             <TextInput
               style={styles.passwordInput}
               placeholder="Password"
+              accessibilityLabel="Password"
               placeholderTextColor="#9a9a9a"
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
             />
-            <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-              <Text style={styles.eyeText}>{showPassword ? '🙈' : '👁️'}</Text>
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <Text style={styles.eyeText} importantForAccessibility="no" accessibilityElementsHidden>{showPassword ? '🙈' : '👁️'}</Text>
             </TouchableOpacity>
           </View>
 
@@ -122,8 +127,14 @@ export default function LoginScreen() {
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
+          <TouchableOpacity
+            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: accountType === 'seller' ? 'owner' : 'customer' } })}
+            accessibilityRole="link"
+          >
+            <Text style={styles.linkText}>Forgot your password?</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/register')}>
-            <Text style={styles.linkText}>Don't have an account? Sign up</Text>
+            <Text style={styles.linkText}>Don’t have an account? Sign up</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>

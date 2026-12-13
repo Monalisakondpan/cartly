@@ -1,20 +1,24 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
 import { logoutSession } from '../session'
+import { tokenStore } from '../tokenStore'
+import { errorMessage } from '../errors'
+import { ErrorNotice } from '../components/error-notice'
+import { Pager } from '../components/pager'
+import { PAGE_SIZE, pageOf } from '../paging'
 
 const PLATFORM_DATA_QUERY = gql`
-  query PlatformData {
+  query PlatformData($limit: Int, $storesOffset: Int, $ownersOffset: Int, $customersOffset: Int, $ordersOffset: Int) {
     platformStats {
       totalStores
       totalOwners
       totalCustomers
       totalOrders
     }
-    allStores {
+    allStores(limit: $limit, offset: $storesOffset) {
       id
       name
       slug
@@ -23,19 +27,19 @@ const PLATFORM_DATA_QUERY = gql`
       productCount
       orderCount
     }
-    allOwners {
+    allOwners(limit: $limit, offset: $ownersOffset) {
       id
       email
       firstName
       lastName
       country
     }
-    allCustomers {
+    allCustomers(limit: $limit, offset: $customersOffset) {
       id
       email
       fullName
     }
-    allOrders {
+    allOrders(limit: $limit, offset: $ordersOffset) {
       id
       storeName
       customerEmail
@@ -72,16 +76,17 @@ export default function AdminDashboardScreen() {
   const [tokenLoaded, setTokenLoaded] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [activeView, setActiveView] = useState<ActiveView>('stores')
+  const [offsets, setOffsets] = useState({ stores: 0, owners: 0, customers: 0, orders: 0 })
 
   useEffect(() => {
-    AsyncStorage.getItem('adminToken').then((stored) => {
+    tokenStore.get('adminToken').then((stored) => {
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) router.replace('/admin-login')
     })
-  }, [])
+  }, [router])
 
-  const { data, loading, refetch } = useQuery<{
+  const { data, loading, error, refetch } = useQuery<{
     platformStats: { totalStores: number; totalOwners: number; totalCustomers: number; totalOrders: number }
     allStores: StoreWithOwner[]
     allOwners: OwnerWithStats[]
@@ -89,6 +94,13 @@ export default function AdminDashboardScreen() {
     allOrders: OrderWithDetails[]
   }>(PLATFORM_DATA_QUERY, {
     skip: !token,
+    variables: {
+      limit: PAGE_SIZE + 1,
+      storesOffset: offsets.stores,
+      ownersOffset: offsets.owners,
+      customersOffset: offsets.customers,
+      ordersOffset: offsets.orders,
+    },
     context: { headers: { authorization: `Bearer ${token}` } },
   })
 
@@ -97,7 +109,7 @@ export default function AdminDashboardScreen() {
   })
 
   const handleLogout = async () => {
-    await logoutSession('adminToken', 'adminRefreshToken')
+    await logoutSession('admin')
     router.replace('/')
   }
 
@@ -116,7 +128,7 @@ export default function AdminDashboardScreen() {
               await adminDeleteStore({ variables: { storeId } })
               refetch()
             } catch (err) {
-              Alert.alert('Error', 'Failed to delete store.')
+              Alert.alert('Could not delete the store', errorMessage(err))
             } finally {
               setDeletingId(null)
             }
@@ -135,10 +147,16 @@ export default function AdminDashboardScreen() {
   }
 
   const stats = data?.platformStats
-  const stores = data?.allStores || []
-  const owners = data?.allOwners || []
-  const customers = data?.allCustomers || []
-  const orders = data?.allOrders || []
+  const storesPage = pageOf(data?.allStores)
+  const stores = storesPage.items
+  const ownersPage = pageOf(data?.allOwners)
+  const owners = ownersPage.items
+  const customersPage = pageOf(data?.allCustomers)
+  const customers = customersPage.items
+  const ordersPage = pageOf(data?.allOrders)
+  const orders = ordersPage.items
+
+  if (error && !data) return <ErrorNotice error={error} onRetry={() => refetch()} />
 
   return (
     <View style={styles.wrapper}>
@@ -209,6 +227,7 @@ export default function AdminDashboardScreen() {
                 </View>
               ))
             )}
+            <Pager offset={offsets.stores} hasNext={storesPage.hasNext} onChange={(n) => setOffsets((p) => ({ ...p, stores: n }))} />
           </>
         )}
 
@@ -228,6 +247,7 @@ export default function AdminDashboardScreen() {
                 </View>
               ))
             )}
+            <Pager offset={offsets.owners} hasNext={ownersPage.hasNext} onChange={(n) => setOffsets((p) => ({ ...p, owners: n }))} />
           </>
         )}
 
@@ -244,6 +264,7 @@ export default function AdminDashboardScreen() {
                 </View>
               ))
             )}
+            <Pager offset={offsets.customers} hasNext={customersPage.hasNext} onChange={(n) => setOffsets((p) => ({ ...p, customers: n }))} />
           </>
         )}
 
@@ -268,6 +289,7 @@ export default function AdminDashboardScreen() {
                 </View>
               ))
             )}
+            <Pager offset={offsets.orders} hasNext={ordersPage.hasNext} onChange={(n) => setOffsets((p) => ({ ...p, orders: n }))} />
           </>
         )}
       </ScrollView>

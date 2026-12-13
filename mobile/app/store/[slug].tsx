@@ -2,6 +2,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity, Image } from 'react-native'
+import { imageUri } from '../../config'
+import { ErrorNotice } from '../../components/error-notice'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -34,7 +36,7 @@ export default function StorefrontScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
   const router = useRouter()
 
-  const { data: storeData, loading: storeLoading } = useQuery<{ storeBySlug: Store }>(STORE_BY_SLUG_QUERY, {
+  const { data: storeData, loading: storeLoading, error: storeError, refetch: refetchStore } = useQuery<{ storeBySlug: Store }>(STORE_BY_SLUG_QUERY, {
     variables: { slug },
   })
   const store = storeData?.storeBySlug
@@ -51,6 +53,8 @@ export default function StorefrontScreen() {
       </View>
     )
   }
+
+  if (storeError) return <ErrorNotice error={storeError} onRetry={() => refetchStore()} />
 
   if (!store) {
     return (
@@ -95,7 +99,7 @@ export default function StorefrontScreen() {
                 onPress={() => router.push(`/store/${slug}/product/${item.slug}` as any)}
               >
                 {item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.productImage} />
+                  <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.productImage} />
                 ) : (
                   <View style={styles.imagePlaceholder} />
                 )}

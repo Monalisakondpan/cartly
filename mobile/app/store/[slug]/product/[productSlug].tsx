@@ -13,6 +13,9 @@ import {
   ScrollView,
   Alert,
 } from 'react-native'
+import { imageUri } from '../../../../config'
+import { ErrorNotice } from '../../../../components/error-notice'
+import { addToCart, parseCart } from '../../../../cart'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -59,7 +62,7 @@ export default function ProductDetailScreen() {
   })
   const store = storeData?.storeBySlug
 
-  const { data: productData, loading: productLoading } = useQuery<{ productBySlug: Product }>(
+  const { data: productData, loading: productLoading, error: productError, refetch: refetchProduct } = useQuery<{ productBySlug: Product }>(
     PRODUCT_BY_SLUG_QUERY,
     {
       variables: { storeId: store?.id, slug: productSlug },
@@ -76,6 +79,8 @@ export default function ProductDetailScreen() {
     )
   }
 
+  if (productError) return <ErrorNotice error={productError} onRetry={() => refetchProduct()} />
+
   if (!product) {
     return (
       <View style={styles.centered}>
@@ -86,23 +91,12 @@ export default function ProductDetailScreen() {
 
   const addItemToCart = async () => {
     const cartKey = `cart_${slug}`
-    const existingRaw = await AsyncStorage.getItem(cartKey)
-    const existingCart = existingRaw ? JSON.parse(existingRaw) : []
-
-    const existingIndex = existingCart.findIndex((item: any) => item.id === product.id)
-    if (existingIndex >= 0) {
-      existingCart[existingIndex].quantity += quantity
-    } else {
-      existingCart.push({
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        imageUrl: product.imageUrl,
-        quantity,
-      })
-    }
-
-    await AsyncStorage.setItem(cartKey, JSON.stringify(existingCart))
+    const cart = addToCart(
+      parseCart(await AsyncStorage.getItem(cartKey)),
+      { id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, stock: product.stockQuantity },
+      quantity,
+    )
+    await AsyncStorage.setItem(cartKey, JSON.stringify(cart))
   }
 
   const handleAddToCart = async () => {
@@ -122,7 +116,7 @@ export default function ProductDetailScreen() {
       </View>
       <ScrollView style={styles.container}>
         {product.imageUrl ? (
-          <Image source={{ uri: product.imageUrl }} style={styles.image} />
+          <Image source={{ uri: imageUri(product.imageUrl) }} style={styles.image} />
         ) : (
           <View style={styles.imagePlaceholder} />
         )}

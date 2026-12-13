@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
@@ -15,7 +15,11 @@ import {
   Platform,
   Image,
 } from 'react-native'
-import { GRAPHQL_URL } from '../../../config'
+import { saveSession } from '../../../session'
+import { tokenStore } from '../../../tokenStore'
+import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
+import { imageUri } from '../../../config'
+import { type CartItem, cartTotalCents, formatMoney, parseCart } from '../../../cart'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -35,6 +39,16 @@ const LOGIN_CUSTOMER_MUTATION = gql`
   }
 `
 
+// The slug comes from the link, so it is sent as a variable. Pasting it into
+// the query text let a crafted link change the query itself.
+const STORE_ID_QUERY = gql`
+  query StoreId($slug: String!) {
+    storeBySlug(slug: $slug) {
+      id
+    }
+  }
+`
+
 const CREATE_ORDER_MUTATION = gql`
   mutation CreateOrder($storeId: ID!, $items: [OrderItemInput!]!, $idempotencyKey: String) {
     createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey }) {
@@ -45,11 +59,6 @@ const CREATE_ORDER_MUTATION = gql`
   }
 `
 
-type CartItem = { id: string; name: string; price: number; quantity: number; imageUrl?: string | null }
-
-function generateIdempotencyKey(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
 
 export default function CheckoutScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -70,8 +79,8 @@ export default function CheckoutScreen() {
   useEffect(() => {
     const load = async () => {
       const stored = await AsyncStorage.getItem(cartKey)
-      setItems(stored ? JSON.parse(stored) : [])
-      const token = await AsyncStorage.getItem('customerToken')
+      setItems(parseCart(stored))
+      const token = await tokenStore.get('customerToken')
       setCustomerToken(token)
     }
     load()
@@ -80,8 +89,9 @@ export default function CheckoutScreen() {
   const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
   const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
   const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const client = useApolloClient()
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const totalCents = cartTotalCents(items)
 
   const handleAuth = async () => {
     setErrorMsg('')
@@ -89,14 +99,12 @@ export default function CheckoutScreen() {
       if (mode === 'register') {
         const result = await registerCustomer({ variables: { email, password, fullName } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.registerCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.registerCustomer.refreshToken)
+        await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
         setCustomerToken(data.registerCustomer.token)
       } else {
         const result = await loginCustomer({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.loginCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.loginCustomer.refreshToken)
+        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
         setCustomerToken(data.loginCustomer.token)
       }
     } catch (err: any) {
@@ -104,17 +112,25 @@ export default function CheckoutScreen() {
     }
   }
 
+  // Blocks a second tap while the first order is still being sent.
+  const placing = useRef(false)
+
   const handlePlaceOrder = async () => {
+    if (placing.current) return
+    placing.current = true
     setErrorMsg('')
-    const idempotencyKey = generateIdempotencyKey()
     try {
-      const storeRes = await fetch(GRAPHQL_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: `query { storeBySlug(slug: "${slug}") { id } }` }),
+      const idempotencyKey = await orderKeyFor(slug, items)
+      const storeRes = await client.query<{ storeBySlug: { id: string } | null }>({
+        query: STORE_ID_QUERY,
+        variables: { slug },
+        fetchPolicy: 'network-only',
       })
-      const storeJson = await storeRes.json()
-      const storeId = storeJson.data.storeBySlug.id
+      const storeId = storeRes.data?.storeBySlug?.id
+      if (!storeId) {
+        setErrorMsg('This store is no longer available.')
+        return
+      }
 
       const result = await createOrder({
         variables: {
@@ -126,8 +142,11 @@ export default function CheckoutScreen() {
       })
       setOrderResult((result.data as any).createOrder)
       await AsyncStorage.removeItem(cartKey)
+      await clearOrderKey(slug)
     } catch (err: any) {
       setErrorMsg(err.message)
+    } finally {
+      placing.current = false
     }
   }
 
@@ -140,6 +159,9 @@ export default function CheckoutScreen() {
         <Text style={styles.successText}>Status: {orderResult.status}</Text>
         <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}` as any)}>
           <Text style={styles.backButtonText}>Back to Store</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+          <Text style={styles.backButtonText}>View My Orders</Text>
         </TouchableOpacity>
       </View>
     )
@@ -157,17 +179,17 @@ export default function CheckoutScreen() {
             {items.map((item) => (
               <View key={item.id} style={styles.summaryRow}>
                 {item.imageUrl ? (
-                  <Image source={{ uri: item.imageUrl }} style={styles.summaryImage} />
+                  <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.summaryImage} />
                 ) : (
                   <View style={styles.summaryImagePlaceholder} />
                 )}
                 <Text style={styles.summaryItemText}>{item.name} x {item.quantity}</Text>
-                <Text style={styles.summaryItemPrice}>${(item.price * item.quantity).toFixed(2)}</Text>
+                <Text style={styles.summaryItemPrice}>{formatMoney(cartTotalCents([item]))}</Text>
               </View>
             ))}
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalValue}>${total.toFixed(2)}</Text>
+              <Text style={styles.totalValue}>{formatMoney(totalCents)}</Text>
             </View>
           </View>
 
@@ -179,6 +201,7 @@ export default function CheckoutScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder="Full Name"
+                  accessibilityLabel="Full Name"
                   placeholderTextColor="#9a9a9a"
                   value={fullName}
                   onChangeText={setFullName}
@@ -187,6 +210,7 @@ export default function CheckoutScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Email"
+                accessibilityLabel="Email"
                 placeholderTextColor="#9a9a9a"
                 value={email}
                 onChangeText={setEmail}
@@ -197,13 +221,19 @@ export default function CheckoutScreen() {
                 <TextInput
                   style={styles.passwordInput}
                   placeholder="Password"
+                  accessibilityLabel="Password"
                   placeholderTextColor="#9a9a9a"
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-                  <Text>{showPassword ? '🙈' : '👁️'}</Text>
+                <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+                  <Text importantForAccessibility="no" accessibilityElementsHidden>{showPassword ? '🙈' : '👁️'}</Text>
                 </TouchableOpacity>
               </View>
 
