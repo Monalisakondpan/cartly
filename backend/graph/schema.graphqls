@@ -111,8 +111,16 @@ input NewCategory {
   name: String!
   slug: String!
 }
+input UpdateCategoryInput {
+  name: String
+  slug: String
+}
 extend type Mutation {
   createCategory(input: NewCategory!): Category!
+  "Renames a category of the seller's store. Omitted fields are kept."
+  updateCategory(id: ID!, input: UpdateCategoryInput!): Category!
+  "Deletes a category of the seller's store. Its products stay, without a category."
+  deleteCategory(id: ID!): Boolean!
 }
 extend type Query {
   categories(storeId: ID!): [Category!]!

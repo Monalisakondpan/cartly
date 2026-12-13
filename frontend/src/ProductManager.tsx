@@ -77,6 +77,22 @@ const CATEGORIES_QUERY = gqlCore`
   }
 `
 
+const UPDATE_CATEGORY_MUTATION = gqlCore`
+  mutation UpdateCategory($id: ID!, $name: String) {
+    updateCategory(id: $id, input: { name: $name }) {
+      id
+      name
+      slug
+    }
+  }
+`
+
+const DELETE_CATEGORY_MUTATION = gqlCore`
+  mutation DeleteCategory($id: ID!) {
+    deleteCategory(id: $id)
+  }
+`
+
 const CREATE_CATEGORY_MUTATION = gqlCore`
   mutation CreateCategory($storeId: ID!, $name: String!, $slug: String!) {
     createCategory(input: { storeId: $storeId, name: $name, slug: $slug }) {
@@ -141,6 +157,8 @@ function ProductManager({ storeId }: ProductManagerProps) {
     variables: { storeId },
   })
   const [createCategory] = useMutation(CREATE_CATEGORY_MUTATION)
+  const [updateCategory] = useMutation(UPDATE_CATEGORY_MUTATION)
+  const [deleteCategory] = useMutation(DELETE_CATEGORY_MUTATION)
 
   const [categoryId, setCategoryId] = useState('')
   const [newCategoryName, setNewCategoryName] = useState('')
@@ -314,6 +332,32 @@ function ProductManager({ storeId }: ProductManagerProps) {
     }
   }
 
+  const handleRenameCategory = async (cat: Category) => {
+    const name = window.prompt(`New name for "${cat.name}"`, cat.name)?.trim()
+    if (!name || name === cat.name) return
+    setCategoryError('')
+    try {
+      await updateCategory({ variables: { id: cat.id, name } })
+      refetchCategories()
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not rename the category')
+    }
+  }
+
+  const handleDeleteCategory = async (cat: Category) => {
+    if (!window.confirm(`Delete the category "${cat.name}"? Its products stay in your store, without a category.`)) return
+    setCategoryError('')
+    try {
+      await deleteCategory({ variables: { id: cat.id } })
+      if (filterCategoryId === cat.id) setFilterCategoryId('')
+      if (categoryId === cat.id) setCategoryId('')
+      refetchCategories()
+      refetch()
+    } catch (err) {
+      setCategoryError(err instanceof Error ? err.message : 'Could not delete the category')
+    }
+  }
+
   return (
     <div>
       <div className="card">
@@ -352,8 +396,26 @@ function ProductManager({ storeId }: ProductManagerProps) {
         {categoryError && <p role="alert" style={{ color: 'var(--color-error)' }}>{categoryError}</p>}
         <div style={{ marginTop: '12px' }}>
           {categories.map((cat) => (
-            <span key={cat.id} className="tag" style={{ marginRight: '8px' }}>
+            <span key={cat.id} className="tag" style={{ marginRight: '8px', display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
               {cat.name}
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: '0 6px', fontSize: '12px' }}
+                onClick={() => handleRenameCategory(cat)}
+                aria-label={`Rename category ${cat.name}`}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: '0 6px', fontSize: '12px' }}
+                onClick={() => handleDeleteCategory(cat)}
+                aria-label={`Delete category ${cat.name}`}
+              >
+                ×
+              </button>
             </span>
           ))}
         </div>

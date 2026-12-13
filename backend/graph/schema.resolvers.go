@@ -323,6 +323,16 @@ func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCa
 	return &category, nil
 }
 
+// UpdateCategory is the resolver for the updateCategory field.
+func (r *mutationResolver) UpdateCategory(ctx context.Context, id string, input model.UpdateCategoryInput) (*model.Category, error) {
+	return r.updateCategory(ctx, id, input)
+}
+
+// DeleteCategory is the resolver for the deleteCategory field.
+func (r *mutationResolver) DeleteCategory(ctx context.Context, id string) (bool, error) {
+	return r.deleteCategory(ctx, id)
+}
+
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
 	if err := email.ValidAddress(input.Email); err != nil {
@@ -923,8 +933,8 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 		return nil, apperr.New(apperr.BadInput, "search must be at most %d characters", MaxSearchLength)
 	}
 	if search != nil && *search != "" {
-		query += fmt.Sprintf(" AND name ILIKE $%d", argPos)
-		args = append(args, "%"+*search+"%")
+		query += fmt.Sprintf(` AND name ILIKE $%d ESCAPE '\'`, argPos)
+		args = append(args, "%"+likeEscape(*search)+"%")
 		argPos++
 	}
 

@@ -261,6 +261,11 @@ type StoreWithOwner struct {
 	OrderCount   int32  `json:"orderCount"`
 }
 
+type UpdateCategoryInput struct {
+	Name *string `json:"name,omitempty"`
+	Slug *string `json:"slug,omitempty"`
+}
+
 type UpdateOrderStatusInput struct {
 	Status string `json:"status"`
 }
