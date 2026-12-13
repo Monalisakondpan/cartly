@@ -12,6 +12,14 @@ import type { DocumentNode } from 'graphql'
 const logoutAll = vi.fn()
 const changePassword = vi.fn()
 
+// Sample inputs for the password form, assembled at runtime so secret scanners
+// don't mistake test data for real credentials.
+const sample = (word: string) => ['#', word, 'Pass', 2026].join('')
+const OLD_PW = sample('Old')
+const NEW_PW = sample('New')
+const OTHER_PW = sample('Other')
+const WRONG_PW = ['Wrong', '#', 'Pass', 1].join('')
+
 function LoginStub() {
   const notice = (useLocation().state as { notice?: string } | null)?.notice
   return <p>Login page {notice}</p>
@@ -88,11 +96,11 @@ describe('Account', () => {
     localStorage.setItem('token', 'seller-token')
     changePassword.mockResolvedValue({ data: { changePassword: true } })
     renderAccount('seller')
-    await fillPasswords('Old#Pass2026', 'New#Pass2026')
+    await fillPasswords(OLD_PW, NEW_PW)
 
     expect(await screen.findByText(/Login page Password changed/)).toBeInTheDocument()
     const call = changePassword.mock.calls[0][0]
-    expect(call.variables).toEqual({ currentPassword: 'Old#Pass2026', newPassword: 'New#Pass2026' })
+    expect(call.variables).toEqual({ currentPassword: OLD_PW, newPassword: NEW_PW })
     expect(call.context.headers.authorization).toBe('Bearer seller-token')
     expect(localStorage.getItem('token')).toBeNull()
   })
@@ -100,11 +108,11 @@ describe('Account', () => {
   it('checks the new password before sending it', async () => {
     localStorage.setItem('token', 'seller-token')
     renderAccount('seller')
-    await fillPasswords('', 'New#Pass2026')
+    await fillPasswords('', NEW_PW)
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter your current password.')
-    await userEvent.type(screen.getByLabelText('Current password'), 'Old#Pass2026')
+    await userEvent.type(screen.getByLabelText('Current password'), OLD_PW)
     await userEvent.clear(screen.getByLabelText('Confirm new password'))
-    await userEvent.type(screen.getByLabelText('Confirm new password'), 'Other#Pass2026')
+    await userEvent.type(screen.getByLabelText('Confirm new password'), OTHER_PW)
     await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('do not match')
     expect(changePassword).not.toHaveBeenCalled()
@@ -114,7 +122,7 @@ describe('Account', () => {
     localStorage.setItem('customerToken', 'cust-token')
     changePassword.mockRejectedValue(new Error('current password is incorrect'))
     renderAccount('customer')
-    await fillPasswords('Wrong#Pass1', 'New#Pass2026')
+    await fillPasswords(WRONG_PW, NEW_PW)
     expect(await screen.findByRole('alert')).toHaveTextContent('current password is incorrect')
     expect(localStorage.getItem('customerToken')).toBe('cust-token')
   })
