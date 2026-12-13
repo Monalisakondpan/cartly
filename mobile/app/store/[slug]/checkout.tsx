@@ -201,6 +201,7 @@ export default function CheckoutScreen() {
                 <TextInput
                   style={styles.input}
                   placeholder="Full Name"
+                  accessibilityLabel="Full Name"
                   placeholderTextColor="#9a9a9a"
                   value={fullName}
                   onChangeText={setFullName}
@@ -209,6 +210,7 @@ export default function CheckoutScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Email"
+                accessibilityLabel="Email"
                 placeholderTextColor="#9a9a9a"
                 value={email}
                 onChangeText={setEmail}
@@ -219,13 +221,19 @@ export default function CheckoutScreen() {
                 <TextInput
                   style={styles.passwordInput}
                   placeholder="Password"
+                  accessibilityLabel="Password"
                   placeholderTextColor="#9a9a9a"
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry={!showPassword}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-                  <Text>{showPassword ? '🙈' : '👁️'}</Text>
+                <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+                  <Text importantForAccessibility="no" accessibilityElementsHidden>{showPassword ? '🙈' : '👁️'}</Text>
                 </TouchableOpacity>
               </View>
 

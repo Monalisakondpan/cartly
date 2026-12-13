@@ -151,6 +151,7 @@ export default function RegisterScreen() {
           <TextInput
             style={styles.input}
             placeholder="First Name"
+            accessibilityLabel="First Name"
             placeholderTextColor="#9a9a9a"
             value={firstName}
             onChangeText={setFirstName}
@@ -158,6 +159,7 @@ export default function RegisterScreen() {
           <TextInput
             style={styles.input}
             placeholder="Last Name"
+            accessibilityLabel="Last Name"
             placeholderTextColor="#9a9a9a"
             value={lastName}
             onChangeText={setLastName}
@@ -165,6 +167,7 @@ export default function RegisterScreen() {
           <TextInput
             style={styles.input}
             placeholder="Email"
+            accessibilityLabel="Email"
             placeholderTextColor="#9a9a9a"
             value={email}
             onChangeText={setEmail}
@@ -177,6 +180,7 @@ export default function RegisterScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Country"
+                accessibilityLabel="Country"
                 placeholderTextColor="#9a9a9a"
                 value={country}
                 onChangeText={setCountry}
@@ -184,6 +188,7 @@ export default function RegisterScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Mobile Number"
+                accessibilityLabel="Mobile Number"
                 placeholderTextColor="#9a9a9a"
                 value={mobileNumber}
                 onChangeText={setMobileNumber}
@@ -192,6 +197,7 @@ export default function RegisterScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Address"
+                accessibilityLabel="Address"
                 placeholderTextColor="#9a9a9a"
                 value={address}
                 onChangeText={setAddress}
@@ -203,13 +209,19 @@ export default function RegisterScreen() {
             <TextInput
               style={styles.passwordInput}
               placeholder="Password"
+              accessibilityLabel="Password"
               placeholderTextColor="#9a9a9a"
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
             />
-            <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-              <Text style={styles.eyeText}>{showPassword ? '🙈' : '👁️'}</Text>
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <Text style={styles.eyeText} importantForAccessibility="no" accessibilityElementsHidden>{showPassword ? '🙈' : '👁️'}</Text>
             </TouchableOpacity>
           </View>
           <Text style={styles.hint}>

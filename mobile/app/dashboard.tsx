@@ -226,6 +226,7 @@ export default function DashboardScreen() {
             <TextInput
               style={[styles.input, styles.categoryInput]}
               placeholder="Name"
+              accessibilityLabel="Name"
               placeholderTextColor="#9a9a9a"
               value={newCategoryName}
               onChangeText={(text) => {
@@ -236,6 +237,7 @@ export default function DashboardScreen() {
             <TextInput
               style={[styles.input, styles.categoryInput]}
               placeholder="Slug"
+              accessibilityLabel="Slug"
               placeholderTextColor="#9a9a9a"
               value={newCategorySlug}
               onChangeText={(text) => setNewCategorySlug(text.toLowerCase())}

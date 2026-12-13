@@ -236,17 +236,18 @@ export default function ProductFormScreen() {
             )}
           </TouchableOpacity>
 
-          <TextInput style={styles.input} placeholder="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={(text) => {
+          <TextInput style={styles.input} placeholder="Name" accessibilityLabel="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={(text) => {
             setName(text)
             // Suggest a slug from the name until the seller edits it.
             if (!slug || slug === slugify(name)) setSlug(slugify(text))
           }} />
-          <TextInput style={styles.input} placeholder="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={(text) => setSlug(text.toLowerCase())} autoCapitalize="none" autoCorrect={false} maxLength={100} />
+          <TextInput style={styles.input} placeholder="Slug" accessibilityLabel="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={(text) => setSlug(text.toLowerCase())} autoCapitalize="none" autoCorrect={false} maxLength={100} />
           <Text style={styles.hint}>{SLUG_HINT}</Text>
 
           <TextInput
             style={[styles.input, styles.textArea]}
             placeholder="Description"
+            accessibilityLabel="Description"
             placeholderTextColor="#9a9a9a"
             value={description}
             onChangeText={setDescription}
@@ -257,6 +258,7 @@ export default function ProductFormScreen() {
             <TextInput
               style={[styles.input, styles.aiInput]}
               placeholder="AI Keywords (optional)"
+              accessibilityLabel="AI Keywords (optional)"
               placeholderTextColor="#9a9a9a"
               value={keywords}
               onChangeText={setKeywords}
@@ -266,9 +268,9 @@ export default function ProductFormScreen() {
             </TouchableOpacity>
           </View>
 
-          <TextInput style={styles.input} placeholder="Price" placeholderTextColor="#9a9a9a" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
-          <TextInput style={styles.input} placeholder="Stock Quantity" placeholderTextColor="#9a9a9a" value={stockQuantity} onChangeText={setStockQuantity} keyboardType="number-pad" />
-          <TextInput style={styles.input} placeholder="Weight (grams)" placeholderTextColor="#9a9a9a" value={weightGrams} onChangeText={setWeightGrams} keyboardType="number-pad" />
+          <TextInput style={styles.input} placeholder="Price" accessibilityLabel="Price" placeholderTextColor="#9a9a9a" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+          <TextInput style={styles.input} placeholder="Stock Quantity" accessibilityLabel="Stock Quantity" placeholderTextColor="#9a9a9a" value={stockQuantity} onChangeText={setStockQuantity} keyboardType="number-pad" />
+          <TextInput style={styles.input} placeholder="Weight (grams)" accessibilityLabel="Weight (grams)" placeholderTextColor="#9a9a9a" value={weightGrams} onChangeText={setWeightGrams} keyboardType="number-pad" />
 
           <TouchableOpacity style={styles.submitButton} onPress={handleSubmit} disabled={loading}>
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{isEditing ? 'Save Changes' : 'Add Product'}</Text>}
