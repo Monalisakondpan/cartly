@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
@@ -15,7 +15,6 @@ import {
   Platform,
   Image,
 } from 'react-native'
-import { GRAPHQL_URL } from '../../../config'
 import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
@@ -34,6 +33,16 @@ const LOGIN_CUSTOMER_MUTATION = gql`
     loginCustomer(input: { email: $email, password: $password }) {
       token
       refreshToken
+    }
+  }
+`
+
+// The slug comes from the link, so it is sent as a variable. Pasting it into
+// the query text let a crafted link change the query itself.
+const STORE_ID_QUERY = gql`
+  query StoreId($slug: String!) {
+    storeBySlug(slug: $slug) {
+      id
     }
   }
 `
@@ -79,6 +88,7 @@ export default function CheckoutScreen() {
   const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
   const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
   const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const client = useApolloClient()
 
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
 
@@ -110,13 +120,16 @@ export default function CheckoutScreen() {
     setErrorMsg('')
     try {
       const idempotencyKey = await orderKeyFor(slug, items)
-      const storeRes = await fetch(GRAPHQL_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: `query { storeBySlug(slug: "${slug}") { id } }` }),
+      const storeRes = await client.query<{ storeBySlug: { id: string } | null }>({
+        query: STORE_ID_QUERY,
+        variables: { slug },
+        fetchPolicy: 'network-only',
       })
-      const storeJson = await storeRes.json()
-      const storeId = storeJson.data.storeBySlug.id
+      const storeId = storeRes.data?.storeBySlug?.id
+      if (!storeId) {
+        setErrorMsg('This store is no longer available.')
+        return
+      }
 
       const result = await createOrder({
         variables: {
