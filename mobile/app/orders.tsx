@@ -5,6 +5,8 @@ import { useRouter, useFocusEffect } from 'expo-router'
 import { tokenStore } from '../tokenStore'
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
 import { canMoveTo, statusChoices } from '../orderStatus'
+import { errorMessage } from '../errors'
+import { ErrorNotice } from '../components/error-notice'
 
 const MY_ORDERS_QUERY = gql`
   query MyOrders {
@@ -47,7 +49,7 @@ export default function OrdersScreen() {
     })
   }, [])
 
-  const { data, loading, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
+  const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
     skip: !token,
     context: { headers: { authorization: `Bearer ${token}` } },
   })
@@ -66,7 +68,7 @@ export default function OrdersScreen() {
     try {
       await updateStatus({ variables: { orderId, status } })
     } catch (err: any) {
-      Alert.alert('Could not change the status', err?.message ?? 'Please try again.')
+      Alert.alert('Could not change the status', errorMessage(err))
     }
     refetch()
   }
@@ -90,6 +92,8 @@ export default function OrdersScreen() {
       </View>
     )
   }
+
+  if (error && !data) return <ErrorNotice error={error} onRetry={() => refetch()} />
 
   const orders = data?.myOrders || []
 

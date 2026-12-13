@@ -5,6 +5,8 @@ import { useRouter } from 'expo-router'
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
 import { logoutSession } from '../session'
 import { tokenStore } from '../tokenStore'
+import { errorMessage } from '../errors'
+import { ErrorNotice } from '../components/error-notice'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData {
@@ -81,7 +83,7 @@ export default function AdminDashboardScreen() {
     })
   }, [])
 
-  const { data, loading, refetch } = useQuery<{
+  const { data, loading, error, refetch } = useQuery<{
     platformStats: { totalStores: number; totalOwners: number; totalCustomers: number; totalOrders: number }
     allStores: StoreWithOwner[]
     allOwners: OwnerWithStats[]
@@ -116,7 +118,7 @@ export default function AdminDashboardScreen() {
               await adminDeleteStore({ variables: { storeId } })
               refetch()
             } catch (err) {
-              Alert.alert('Error', 'Failed to delete store.')
+              Alert.alert('Could not delete the store', errorMessage(err))
             } finally {
               setDeletingId(null)
             }
@@ -139,6 +141,8 @@ export default function AdminDashboardScreen() {
   const owners = data?.allOwners || []
   const customers = data?.allCustomers || []
   const orders = data?.allOrders || []
+
+  if (error && !data) return <ErrorNotice error={error} onRetry={() => refetch()} />
 
   return (
     <View style={styles.wrapper}>

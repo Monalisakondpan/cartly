@@ -19,6 +19,7 @@ import {
 import { UPLOAD_URL, imageUri } from '../config'
 import { getValidToken } from '../session'
 import { tokenStore } from '../tokenStore'
+import { errorMessage } from '../errors'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -153,7 +154,7 @@ export default function ProductFormScreen() {
       }
       setImageUrl(json.url)
     } catch (err) {
-      Alert.alert('Upload failed', 'Could not upload image.')
+      Alert.alert('Upload failed', errorMessage(err, 'Could not upload the image.'))
     } finally {
       setUploading(false)
     }
@@ -169,7 +170,7 @@ export default function ProductFormScreen() {
       const generated = (result.data as any)?.generateProductDescription
       if (generated) setDescription(generated)
     } catch (err) {
-      Alert.alert('Error', 'Failed to generate description.')
+      Alert.alert('Could not write a description', errorMessage(err))
     }
   }
 

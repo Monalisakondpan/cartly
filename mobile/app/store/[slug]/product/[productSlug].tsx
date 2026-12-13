@@ -14,6 +14,7 @@ import {
   Alert,
 } from 'react-native'
 import { imageUri } from '../../../../config'
+import { ErrorNotice } from '../../../../components/error-notice'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -60,7 +61,7 @@ export default function ProductDetailScreen() {
   })
   const store = storeData?.storeBySlug
 
-  const { data: productData, loading: productLoading } = useQuery<{ productBySlug: Product }>(
+  const { data: productData, loading: productLoading, error: productError, refetch: refetchProduct } = useQuery<{ productBySlug: Product }>(
     PRODUCT_BY_SLUG_QUERY,
     {
       variables: { storeId: store?.id, slug: productSlug },
@@ -76,6 +77,8 @@ export default function ProductDetailScreen() {
       </View>
     )
   }
+
+  if (productError) return <ErrorNotice error={productError} onRetry={() => refetchProduct()} />
 
   if (!product) {
     return (

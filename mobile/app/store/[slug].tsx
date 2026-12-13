@@ -3,6 +3,7 @@ import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity, Image } from 'react-native'
 import { imageUri } from '../../config'
+import { ErrorNotice } from '../../components/error-notice'
 
 const STORE_BY_SLUG_QUERY = gql`
   query StoreBySlug($slug: String!) {
@@ -35,7 +36,7 @@ export default function StorefrontScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
   const router = useRouter()
 
-  const { data: storeData, loading: storeLoading } = useQuery<{ storeBySlug: Store }>(STORE_BY_SLUG_QUERY, {
+  const { data: storeData, loading: storeLoading, error: storeError, refetch: refetchStore } = useQuery<{ storeBySlug: Store }>(STORE_BY_SLUG_QUERY, {
     variables: { slug },
   })
   const store = storeData?.storeBySlug
@@ -52,6 +53,8 @@ export default function StorefrontScreen() {
       </View>
     )
   }
+
+  if (storeError) return <ErrorNotice error={storeError} onRetry={() => refetchStore()} />
 
   if (!store) {
     return (

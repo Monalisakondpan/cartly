@@ -11,10 +11,13 @@ import {
   Image,
   TextInput,
   ScrollView,
+  Alert,
 } from 'react-native'
 import { logoutSession } from '../session'
 import { tokenStore } from '../tokenStore'
 import { imageUri } from '../config'
+import { errorMessage } from '../errors'
+import { ErrorNotice } from '../components/error-notice'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -96,7 +99,7 @@ export default function DashboardScreen() {
     loadToken()
   }, [])
 
-  const { data: storeData, loading: storeLoading } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY, {
+  const { data: storeData, loading: storeLoading, error: storeError, refetch: refetchStore } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY, {
     skip: !token,
     context: { headers: { authorization: `Bearer ${token}` } },
   })
@@ -170,7 +173,7 @@ export default function DashboardScreen() {
       setNewCategorySlug('')
       refetchCategories()
     } catch (err) {
-      console.error('Failed to create category:', err)
+      Alert.alert('Could not add the category', errorMessage(err))
     }
   }
 
@@ -181,6 +184,8 @@ export default function DashboardScreen() {
       </View>
     )
   }
+
+  if (storeError) return <ErrorNotice error={storeError} onRetry={() => refetchStore()} />
 
   if (!store) {
     return (
