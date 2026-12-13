@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"os"
+	"sync"
 	"testing"
 
 	"cartly/backend/graph/model"
@@ -13,17 +14,29 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// All tests share one pool. A pool per test was never closed, and with
+// enough tests Postgres refused new connections ("too many clients").
+var (
+	testPoolOnce sync.Once
+	testPool     *pgxpool.Pool
+	testCfg      *config.Config
+	testPoolErr  error
+)
+
 func setupTestResolver(t *testing.T) *Resolver {
 	t.Helper()
-	cfg, err := config.Load()
-	if err != nil {
-		t.Fatalf("test configuration is invalid: %v", err)
+	testPoolOnce.Do(func() {
+		testCfg, testPoolErr = config.Load()
+		if testPoolErr != nil {
+			return
+		}
+		testPool, testPoolErr = pgxpool.New(context.Background(), db.ConnString(testCfg))
+	})
+	if testPoolErr != nil {
+		t.Fatalf("test database setup failed: %v", testPoolErr)
 	}
-	pool, err := pgxpool.New(context.Background(), db.ConnString(cfg))
-	if err != nil {
-		t.Fatalf("failed to connect to test database: %v", err)
-	}
-	return &Resolver{DB: pool, Config: cfg}
+	cfg := *testCfg // own copy: some tests change settings
+	return &Resolver{DB: testPool, Config: &cfg}
 }
 
 func contextAsOwner(userID string) context.Context {
@@ -135,7 +148,8 @@ func TestCreateOrder_RejectsInsufficientStock(t *testing.T) {
 	testCtx := contextAsCustomer(customerID)
 
 	_, err = mr.CreateOrder(testCtx, model.NewOrder{
-		StoreID: storeID,
+		StoreID:  storeID,
+		Shipping: testAddress(),
 		Items: []*model.OrderItemInput{
 			{ProductID: productID, Quantity: 10},
 		},
@@ -188,7 +202,8 @@ func TestCreateOrder_DecrementsStockOnSuccess(t *testing.T) {
 	testCtx := contextAsCustomer(customerID)
 
 	order, err := mr.CreateOrder(testCtx, model.NewOrder{
-		StoreID: storeID,
+		StoreID:  storeID,
+		Shipping: testAddress(),
 		Items: []*model.OrderItemInput{
 			{ProductID: productID, Quantity: 4},
 		},

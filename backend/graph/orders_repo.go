@@ -37,23 +37,49 @@ func loadOrderItems(ctx context.Context, q querier, orders []*model.Order) error
 		o.Items = []*model.OrderItem{}
 	}
 
+	// One row per item, plus the order's delivery details and the buyer's
+	// email. An order with no items still yields one row (item columns NULL).
 	rows, err := q.Query(ctx,
-		`SELECT oi.order_id, oi.id, oi.product_id, p.name, oi.quantity, oi.price_at_purchase
-		 FROM order_items oi
+		`SELECT o.id::text, c.email, o.ship_full_name, o.ship_phone, o.ship_line1, o.ship_line2,
+		        o.ship_city, o.ship_postal_code, o.ship_country,
+		        oi.id, oi.product_id, p.name, oi.quantity, oi.price_at_purchase
+		 FROM orders o
+		 LEFT JOIN customers c ON c.id = o.customer_id
+		 LEFT JOIN order_items oi ON oi.order_id = o.id
 		 LEFT JOIN products p ON p.id = oi.product_id
-		 WHERE oi.order_id = ANY($1) ORDER BY oi.order_id, oi.id`, ids)
+		 WHERE o.id = ANY($1) ORDER BY o.id, oi.id`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var orderID string
-		var oi model.OrderItem
-		if err := rows.Scan(&orderID, &oi.ID, &oi.ProductID, &oi.ProductName, &oi.Quantity, &oi.PriceAtPurchase); err != nil {
+		var email, name, phone, line1, line2, city, postal, country *string
+		var itemID, productID, productName *string
+		var price *float64
+		var quantity *int32
+		if err := rows.Scan(&orderID, &email, &name, &phone, &line1, &line2, &city, &postal, &country,
+			&itemID, &productID, &productName, &quantity, &price); err != nil {
 			return err
 		}
-		if o := byID[orderID]; o != nil {
-			o.Items = append(o.Items, &oi)
+		o := byID[orderID]
+		if o == nil {
+			continue
+		}
+		o.CustomerEmail = email
+		// Orders placed before delivery addresses existed have none.
+		if name != nil && phone != nil && line1 != nil && city != nil && postal != nil && country != nil {
+			o.Shipping = &model.ShippingAddress{
+				FullName: *name, Phone: *phone, Line1: *line1, Line2: line2,
+				City: *city, PostalCode: *postal, Country: *country,
+			}
+		}
+		if itemID != nil && quantity != nil && price != nil {
+			oi := &model.OrderItem{ID: *itemID, ProductName: productName, Quantity: *quantity, PriceAtPurchase: *price}
+			if productID != nil {
+				oi.ProductID = *productID
+			}
+			o.Items = append(o.Items, oi)
 		}
 	}
 	return rows.Err()

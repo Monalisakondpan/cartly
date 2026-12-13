@@ -3,6 +3,7 @@ import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Order } from './apiTypes'
 import Pager from './Pager'
+import { DeliveryDetails } from './ShippingForm'
 import { PAGE_SIZE, splitPage } from './pagination'
 
 const MY_ORDERS_QUERY = gql`
@@ -11,6 +12,16 @@ const MY_ORDERS_QUERY = gql`
       id
       status
       total
+      customerEmail
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         productId
         productName
@@ -30,11 +41,13 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
   }
 `
 
-// Same moves the server allows: forward only, cancel before shipping.
+// Same moves the server allows: forward only, cancel before shipping,
+// delivered after shipped.
 const NEXT_STATUSES: Record<string, string[]> = {
   pending: ['paid', 'cancelled'],
   paid: ['shipped', 'cancelled'],
-  shipped: [],
+  shipped: ['delivered'],
+  delivered: [],
   cancelled: [],
 }
 
@@ -100,6 +113,8 @@ function OrderList() {
                 ))}
               </select>
             </div>
+
+            <DeliveryDetails shipping={order.shipping} email={order.customerEmail} />
 
             {order.items.map((item, i) => (
               <div

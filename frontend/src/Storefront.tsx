@@ -1,10 +1,12 @@
 import { cartCount as countCart } from './cartUtils'
 import { useParams, Link } from 'react-router-dom'
+import { useState, type FormEvent } from 'react'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Store, Product } from './apiTypes'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
+import NotFound from './NotFound'
 import { CUSTOMER_SESSION, logoutSession } from './session'
 
 const STORE_BY_SLUG_QUERY = gql`
@@ -19,8 +21,8 @@ const STORE_BY_SLUG_QUERY = gql`
 `
 
 const PRODUCTS_QUERY = gql`
-  query Products($storeId: ID!) {
-    products(storeId: $storeId) {
+  query Products($storeId: ID!, $search: String, $categoryId: ID) {
+    products(storeId: $storeId, search: $search, categoryId: $categoryId, limit: 100) {
       id
       name
       slug
@@ -28,6 +30,15 @@ const PRODUCTS_QUERY = gql`
       price
       stockQuantity
       imageUrl
+    }
+  }
+`
+
+const CATEGORIES_QUERY = gql`
+  query StoreCategories($storeId: ID!) {
+    categories(storeId: $storeId) {
+      id
+      name
     }
   }
 `
@@ -45,17 +56,43 @@ function Storefront() {
   )
   const store = storeData?.storeBySlug
 
+  // The search is sent when the shopper presses Enter or Search, not on
+  // every keystroke (each keystroke would be a request).
+  const [searchText, setSearchText] = useState('')
+  const [search, setSearch] = useState('')
+  const [categoryId, setCategoryId] = useState('')
   const { data: productsData, loading: productsLoading } = useQuery<{ products: Product[] }>(PRODUCTS_QUERY, {
+    variables: { storeId: store?.id, search: search || null, categoryId: categoryId || null },
+    skip: !store,
+  })
+  const { data: categoryData } = useQuery<{ categories: { id: string; name: string }[] }>(CATEGORIES_QUERY, {
     variables: { storeId: store?.id },
     skip: !store,
   })
+  const categories = categoryData?.categories ?? []
+  const filtering = search !== '' || categoryId !== ''
+
+  const applySearch = (e: FormEvent) => {
+    e.preventDefault()
+    setSearch(searchText.trim())
+  }
+  const clearFilters = () => {
+    setSearchText('')
+    setSearch('')
+    setCategoryId('')
+  }
 
 
   const cartCount = countCart(`cart_${slug}`)
 
   if (storeLoading) return <p style={{ textAlign: 'center', marginTop: '60px' }}>Loading store...</p>
-  if (storeError || !store)
-    return <p style={{ textAlign: 'center', marginTop: '60px' }}>Store not found.</p>
+  if (storeError)
+    return (
+      <p role="alert" style={{ textAlign: 'center', marginTop: '60px' }}>
+        Could not load this store: {storeError.message}
+      </p>
+    )
+  if (!store) return <NotFound />
 
   const products = productsData?.products || []
 
@@ -128,12 +165,54 @@ function Storefront() {
           )}
         </div>
 
-        <h2 style={{ marginBottom: '20px' }}>Products</h2>
+        <h2 style={{ marginBottom: '12px' }}>Products</h2>
+
+        <form
+          role="search"
+          onSubmit={applySearch}
+          style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '20px' }}
+        >
+          <div style={{ flex: '1 1 220px' }}>
+            <label htmlFor="storefront-search">Search products</label>
+            <br />
+            <input
+              id="storefront-search"
+              type="search"
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder="e.g. mug"
+              maxLength={100}
+              style={{ width: '100%' }}
+            />
+          </div>
+          {categories.length > 0 && (
+            <div>
+              <label htmlFor="storefront-category">Category</label>
+              <br />
+              <select id="storefront-category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">All categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <button type="submit">Search</button>
+          {filtering && (
+            <button type="button" className="secondary" onClick={clearFilters}>
+              Clear
+            </button>
+          )}
+        </form>
 
         {productsLoading ? (
           <p>Loading products...</p>
         ) : products.length === 0 ? (
-          <p style={{ color: 'var(--color-muted)' }}>No products yet.</p>
+          <p style={{ color: 'var(--color-muted)' }}>
+            {filtering ? 'No products match your search.' : 'No products yet.'}
+          </p>
         ) : (
           <div
             style={{

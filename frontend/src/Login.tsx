@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { AuthResult } from './apiTypes'
-import { useNavigate, Link } from 'react-router-dom'
+import { useLocation, useNavigate, Link } from 'react-router-dom'
 import BackButton from './BackButton'
 import { COOKIE_SESSION } from './session'
 
@@ -44,6 +44,8 @@ function Login({ onLoginSuccess }: LoginProps) {
   const [login, { loading, error }] = useMutation<{ login: AuthResult }>(LOGIN_MUTATION)
   const [loginCustomer, { loading: loadingCustomer, error: customerError }] = useMutation<{ loginCustomer: AuthResult }>(LOGIN_CUSTOMER_MUTATION)
   const navigate = useNavigate()
+  // Set by pages that send the user here, e.g. after a password change.
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
 
   const handleSellerSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -123,6 +125,11 @@ function Login({ onLoginSuccess }: LoginProps) {
           </div>
 
           <h2 style={{ textAlign: 'center' }}>Welcome Back</h2>
+          {notice && (
+            <p role="status" style={{ textAlign: 'center', color: 'var(--color-success, #15803d)' }}>
+              {notice}
+            </p>
+          )}
           <p style={{ textAlign: 'center', color: 'var(--color-muted)', marginTop: '-8px' }}>
             {accountType === 'seller' ? 'Log in to manage your store' : 'Log in to shop and track orders'}
           </p>

@@ -63,6 +63,12 @@ const UPDATE_PRODUCT_MUTATION = gql`
   }
 `
 
+const DELETE_PRODUCT_MUTATION = gql`
+  mutation DeleteProduct($id: ID!) {
+    deleteProduct(id: $id)
+  }
+`
+
 const GENERATE_DESCRIPTION_MUTATION = gql`
   mutation GenerateProductDescription($name: String!, $keywords: String) {
     generateProductDescription(name: $name, keywords: $keywords)
@@ -109,6 +115,9 @@ export default function ProductFormScreen() {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
   const [updateProduct, { loading: updating }] = useMutation(UPDATE_PRODUCT_MUTATION, {
+    context: { headers: { authorization: `Bearer ${token}` } },
+  })
+  const [deleteProduct, { loading: deleting }] = useMutation(DELETE_PRODUCT_MUTATION, {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
   const [generateDescription, { loading: generating }] = useMutation(GENERATE_DESCRIPTION_MUTATION, {
@@ -217,7 +226,30 @@ export default function ProductFormScreen() {
     }
   }
 
-  const loading = creating || updating
+  const confirmDelete = () => {
+    Alert.alert(
+      'Delete this product?',
+      `"${name || 'This product'}" disappears from your store. Orders that already include it keep its name and price.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setErrorMsg('')
+            try {
+              await deleteProduct({ variables: { id: params.id } })
+              router.back()
+            } catch (err) {
+              setErrorMsg(errorMessage(err, 'Could not delete the product.'))
+            }
+          },
+        },
+      ],
+    )
+  }
+
+  const loading = creating || updating || deleting
 
   return (
     <View style={styles.wrapper}>
@@ -276,6 +308,12 @@ export default function ProductFormScreen() {
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitButtonText}>{isEditing ? 'Save Changes' : 'Add Product'}</Text>}
           </TouchableOpacity>
 
+          {isEditing ? (
+            <TouchableOpacity style={styles.deleteButton} onPress={confirmDelete} disabled={loading} accessibilityRole="button">
+              {deleting ? <ActivityIndicator color="#DC2626" /> : <Text style={styles.deleteButtonText}>Delete product</Text>}
+            </TouchableOpacity>
+          ) : null}
+
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -328,5 +366,7 @@ const styles = StyleSheet.create({
   aiButtonText: { color: '#FFFFFF', fontWeight: '700' },
   submitButton: { backgroundColor: '#FF6600', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 8 },
   submitButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 16 },
+  deleteButton: { borderWidth: 1, borderColor: '#DC2626', borderRadius: 8, padding: 14, alignItems: 'center', marginTop: 12 },
+  deleteButtonText: { color: '#DC2626', fontWeight: '700', fontSize: 16 },
   errorText: { color: '#DC2626', marginTop: 12, textAlign: 'center' },
 })

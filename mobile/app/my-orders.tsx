@@ -1,12 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native'
-import { useQuery } from '@apollo/client/react'
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
+import { useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { tokenStore } from '../tokenStore'
 import { logoutSession } from '../session'
 import { ErrorNotice } from '../components/error-notice'
 import { formatMoney } from '../cart'
+import { errorMessage } from '../errors'
+import { DeliveryDetails } from '../components/delivery'
+import type { ShippingAddress } from '../shipping'
 
 export const PAGE_SIZE = 10
 
@@ -18,6 +21,15 @@ const CUSTOMER_ORDERS_QUERY = gql`
       createdAt
       status
       total
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         id
         productName
@@ -35,9 +47,25 @@ type Order = {
   status: string
   total: number
   items: { id: string; productName: string | null; quantity: number; priceAtPurchase: number }[]
+  shipping?: ShippingAddress | null
 }
 
-const STATUS_LABELS: Record<string, string> = { pending: 'Pending', paid: 'Paid', shipped: 'Shipped', cancelled: 'Cancelled' }
+const STATUS_LABELS: Record<string, string> = {
+  pending: 'Pending',
+  paid: 'Paid',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+}
+
+const CANCEL_ORDER_MUTATION = gql`
+  mutation CancelMyOrder($orderId: ID!) {
+    cancelMyOrder(orderId: $orderId) {
+      id
+      status
+    }
+  }
+`
 
 function formatDate(iso: string | null) {
   if (!iso) return ''
@@ -73,6 +101,25 @@ export default function MyOrdersScreen() {
     }, [token, refetch]),
   )
 
+  const [cancelOrder, { loading: cancelling }] = useMutation(CANCEL_ORDER_MUTATION)
+
+  const confirmCancel = (orderId: string) => {
+    Alert.alert('Cancel this order?', `Order #${orderId} will be cancelled. This can't be undone.`, [
+      { text: 'Keep order', style: 'cancel' },
+      {
+        text: 'Cancel order',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await cancelOrder({ variables: { orderId }, context: { headers: { authorization: `Bearer ${token}` } } })
+          } catch (err) {
+            Alert.alert('Could not cancel the order', errorMessage(err))
+          }
+        },
+      },
+    ])
+  }
+
   const handleLogout = async () => {
     await logoutSession('customer')
     router.replace('/explore' as any)
@@ -107,9 +154,14 @@ export default function MyOrdersScreen() {
     <View style={styles.wrapper}>
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">My Orders</Text>
-        <TouchableOpacity onPress={handleLogout} accessibilityRole="button">
-          <Text style={styles.headerLink}>Log out</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          <TouchableOpacity onPress={() => router.push('/account?role=customer' as any)} accessibilityRole="button">
+            <Text style={styles.headerLink}>Account</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleLogout} accessibilityRole="button">
+            <Text style={styles.headerLink}>Log out</Text>
+          </TouchableOpacity>
+        </View>
       </View>
       <FlatList
         data={orders}
@@ -131,7 +183,19 @@ export default function MyOrdersScreen() {
                 {it.productName ?? 'Product'} × {it.quantity} — {formatMoney(Math.round(it.priceAtPurchase * 100))} each
               </Text>
             ))}
+            <DeliveryDetails shipping={item.shipping} />
             <Text style={styles.total}>Total: {formatMoney(Math.round(item.total * 100))}</Text>
+            {item.status === 'pending' ? (
+              <TouchableOpacity
+                style={styles.cancelButton}
+                onPress={() => confirmCancel(item.id)}
+                disabled={cancelling}
+                accessibilityRole="button"
+                accessibilityLabel={`Cancel order ${item.id}`}
+              >
+                <Text style={styles.cancelButtonText}>Cancel order</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
         ListFooterComponent={
@@ -170,6 +234,8 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 10, padding: 14, marginBottom: 14 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   orderTitle: { fontWeight: '700', color: '#111111', flexShrink: 1 },
+  cancelButton: { marginTop: 10, borderWidth: 1, borderColor: '#DC2626', borderRadius: 8, padding: 10, alignItems: 'center' },
+  cancelButtonText: { color: '#DC2626', fontWeight: '700' },
   tag: { backgroundColor: '#FFF1E6', color: '#B34700', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden' },
   muted: { color: '#6B6B6B', marginVertical: 4 },
   itemText: { color: '#4A4A4A', marginTop: 4 },

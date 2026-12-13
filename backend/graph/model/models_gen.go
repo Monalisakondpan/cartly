@@ -73,6 +73,8 @@ type CustomerWithStats struct {
 	ID       string `json:"id"`
 	Email    string `json:"email"`
 	FullName string `json:"fullName"`
+	// True while an admin has suspended the account.
+	Suspended bool `json:"suspended"`
 }
 
 type LoginAdminInput struct {
@@ -103,6 +105,8 @@ type NewOrder struct {
 	StoreID        string            `json:"storeId"`
 	Items          []*OrderItemInput `json:"items"`
 	IdempotencyKey *string           `json:"idempotencyKey,omitempty"`
+	// Where to deliver the order. Required: without it the seller can't ship.
+	Shipping *ShippingAddressInput `json:"shipping"`
 }
 
 type NewProduct struct {
@@ -134,6 +138,10 @@ type Order struct {
 	Status     string       `json:"status"`
 	Total      float64      `json:"total"`
 	Items      []*OrderItem `json:"items"`
+	// Delivery address. Null only for orders placed before addresses were collected.
+	Shipping *ShippingAddress `json:"shipping,omitempty"`
+	// The buyer's email, so the seller can contact them about delivery.
+	CustomerEmail *string `json:"customerEmail,omitempty"`
 }
 
 type OrderItem struct {
@@ -166,6 +174,8 @@ type OwnerWithStats struct {
 	FirstName *string `json:"firstName,omitempty"`
 	LastName  *string `json:"lastName,omitempty"`
 	Country   *string `json:"country,omitempty"`
+	// True while an admin has suspended the account.
+	Suspended bool `json:"suspended"`
 }
 
 type PlatformStats struct {
@@ -216,6 +226,27 @@ type RegisterInput struct {
 	Address      string `json:"address"`
 }
 
+// Delivery address saved with the order, so later changes can't rewrite past orders.
+type ShippingAddress struct {
+	FullName   string  `json:"fullName"`
+	Phone      string  `json:"phone"`
+	Line1      string  `json:"line1"`
+	Line2      *string `json:"line2,omitempty"`
+	City       string  `json:"city"`
+	PostalCode string  `json:"postalCode"`
+	Country    string  `json:"country"`
+}
+
+type ShippingAddressInput struct {
+	FullName   string  `json:"fullName"`
+	Phone      string  `json:"phone"`
+	Line1      string  `json:"line1"`
+	Line2      *string `json:"line2,omitempty"`
+	City       string  `json:"city"`
+	PostalCode string  `json:"postalCode"`
+	Country    string  `json:"country"`
+}
+
 type Store struct {
 	ID          string  `json:"id"`
 	UserID      string  `json:"userId"`
@@ -232,6 +263,11 @@ type StoreWithOwner struct {
 	OwnerName    string `json:"ownerName"`
 	ProductCount int32  `json:"productCount"`
 	OrderCount   int32  `json:"orderCount"`
+}
+
+type UpdateCategoryInput struct {
+	Name *string `json:"name,omitempty"`
+	Slug *string `json:"slug,omitempty"`
 }
 
 type UpdateOrderStatusInput struct {

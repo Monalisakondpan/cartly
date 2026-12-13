@@ -14,6 +14,8 @@ import { fake, operationName } from './test/fakes'
 import type { DocumentNode } from 'graphql'
 
 const createProduct = vi.fn()
+const updateCategory = vi.fn()
+const deleteCategory = vi.fn()
 
 async function fillForm(price: string, stock = '5') {
   // The product form (not the search box above it): name, then slug.
@@ -49,7 +51,8 @@ describe('ProductManager', () => {
     vi.mocked(useQuery).mockReturnValue(fake({ data: { products: [], categories: [] }, loading: false, refetch: vi.fn() }))
     vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => {
       const name = operationName(doc)
-      return [name === 'CreateProduct' ? createProduct : vi.fn(), { loading: false }]
+      const fn = { CreateProduct: createProduct, UpdateCategory: updateCategory, DeleteCategory: deleteCategory }[name ?? '']
+      return [fn ?? vi.fn(), { loading: false }]
     }))
   })
 
@@ -89,5 +92,41 @@ describe('ProductManager', () => {
     const vars = createProduct.mock.calls[0][0].variables
     expect(vars.price).toBe(19.99)
     expect(vars.stockQuantity).toBe(7)
+  })
+
+  it('renames and deletes a category after asking', async () => {
+    vi.mocked(useQuery).mockReturnValue(fake({
+      data: { products: [], categories: [{ id: '7', name: 'Mugs', slug: 'mugs' }] },
+      loading: false,
+      refetch: vi.fn(),
+    }))
+    vi.spyOn(window, 'prompt').mockReturnValue('  Coffee Mugs ')
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    updateCategory.mockResolvedValue({})
+    deleteCategory.mockResolvedValue({})
+    render(<ProductManager storeId="1" />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Rename category Mugs' }))
+    expect(updateCategory).toHaveBeenCalledWith({ variables: { id: '7', name: 'Coffee Mugs' } })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete category Mugs' }))
+    expect(confirm.mock.calls[0][0]).toMatch(/products stay/)
+    expect(deleteCategory).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Delete category Mugs' }))
+    expect(deleteCategory).toHaveBeenCalledWith({ variables: { id: '7' } })
+  })
+
+  it('shows why a category change was refused', async () => {
+    vi.mocked(useQuery).mockReturnValue(fake({
+      data: { products: [], categories: [{ id: '7', name: 'Mugs', slug: 'mugs' }] },
+      loading: false,
+      refetch: vi.fn(),
+    }))
+    vi.spyOn(window, 'prompt').mockReturnValue('Plates')
+    updateCategory.mockRejectedValue(new Error('a category with this slug already exists in your store'))
+    render(<ProductManager storeId="1" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Rename category Mugs' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('already exists')
   })
 })

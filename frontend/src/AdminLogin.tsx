@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import { COOKIE_SESSION } from './session'
 import type { AuthResult } from './apiTypes'
@@ -29,6 +29,8 @@ function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [login, { loading, error }] = useMutation<{ loginAdmin: AuthResult }>(LOGIN_ADMIN_MUTATION)
   const navigate = useNavigate()
+  // Set by pages that send the user here, e.g. after a password change.
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -52,6 +54,11 @@ function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
       <div style={{ display: 'flex', justifyContent: 'center', marginTop: '60px' }}>
         <div className="card" style={{ width: '360px' }}>
           <h2 style={{ textAlign: 'center' }}>Admin Login</h2>
+          {notice && (
+            <p role="status" style={{ textAlign: 'center', color: 'var(--color-success, #15803d)' }}>
+              {notice}
+            </p>
+          )}
           <p style={{ textAlign: 'center', color: 'var(--color-muted)', marginTop: '-8px' }}>
             Platform administration access
           </p>

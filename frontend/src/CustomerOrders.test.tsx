@@ -3,9 +3,9 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
-vi.mock('@apollo/client/react', () => ({ useQuery: vi.fn() }))
+vi.mock('@apollo/client/react', () => ({ useQuery: vi.fn(), useMutation: vi.fn() }))
 
-import { useQuery } from '@apollo/client/react'
+import { useMutation, useQuery } from '@apollo/client/react'
 import CustomerOrders, { type CustomerOrder } from './CustomerOrders'
 import { ORDERS_PAGE_SIZE } from './pagination'
 import { fake } from './test/fakes'
@@ -22,12 +22,16 @@ function order(id: number): CustomerOrder {
   }
 }
 
+const cancel = vi.fn()
+
 const renderPage = () => render(<MemoryRouter><CustomerOrders /></MemoryRouter>)
 
 describe('CustomerOrders', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    vi.mocked(useMutation).mockReturnValue(fake([cancel, { loading: false }]))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
   it('asks a visitor who is not logged in to log in, without calling the API', () => {
@@ -68,5 +72,26 @@ describe('CustomerOrders', () => {
     vi.mocked(useQuery).mockReturnValue(fake({ loading: false, data: { customerOrders: [] } }))
     renderPage()
     expect(screen.getByText(/haven't placed any orders/i)).toBeInTheDocument()
+  })
+
+  it('lets the customer cancel a pending order, and only a pending one', async () => {
+    localStorage.setItem('customerToken', 'cust-token')
+    const pending = { ...order(8), status: 'pending' }
+    vi.mocked(useQuery).mockReturnValue(fake({ loading: false, data: { customerOrders: [pending, order(9)] } }))
+    cancel.mockResolvedValue({ data: { cancelMyOrder: { id: '8', status: 'cancelled' } } })
+    renderPage()
+
+    expect(screen.queryByRole('button', { name: 'Cancel order 9' })).toBeNull() // shipped
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order 8' }))
+    expect(cancel).toHaveBeenCalledWith({ variables: { orderId: '8' }, context: { headers: { authorization: 'Bearer cust-token' } } })
+  })
+
+  it('explains why a cancel was refused', async () => {
+    localStorage.setItem('customerToken', 'cust-token')
+    vi.mocked(useQuery).mockReturnValue(fake({ loading: false, data: { customerOrders: [{ ...order(8), status: 'pending' }] } }))
+    cancel.mockRejectedValue(new Error('an order that is paid can no longer be cancelled; contact the store'))
+    renderPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel order 8' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('contact the store')
   })
 })

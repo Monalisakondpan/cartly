@@ -33,11 +33,13 @@ const PLATFORM_DATA_QUERY = gql`
       firstName
       lastName
       country
+      suspended
     }
     allCustomers(limit: $limit, offset: $customersOffset) {
       id
       email
       fullName
+      suspended
     }
     allOrders(limit: $limit, offset: $ordersOffset) {
       id
@@ -64,8 +66,21 @@ type StoreWithOwner = {
   productCount: number
   orderCount: number
 }
-type OwnerWithStats = { id: string; email: string; firstName: string | null; lastName: string | null; country: string | null }
-type CustomerWithStats = { id: string; email: string; fullName: string }
+type OwnerWithStats = {
+  id: string
+  email: string
+  firstName: string | null
+  lastName: string | null
+  country: string | null
+  suspended: boolean
+}
+type CustomerWithStats = { id: string; email: string; fullName: string; suspended: boolean }
+
+const SET_SUSPENDED_MUTATION = gql`
+  mutation AdminSetAccountSuspended($role: String!, $id: ID!, $suspended: Boolean!) {
+    adminSetAccountSuspended(role: $role, id: $id, suspended: $suspended)
+  }
+`
 type OrderWithDetails = { id: string; storeName: string; customerEmail: string; status: string; total: number }
 
 type ActiveView = 'stores' | 'owners' | 'customers' | 'orders' | null
@@ -107,6 +122,50 @@ export default function AdminDashboardScreen() {
   const [adminDeleteStore] = useMutation(ADMIN_DELETE_STORE_MUTATION, {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
+  const [setSuspended] = useMutation(SET_SUSPENDED_MUTATION, {
+    context: { headers: { authorization: `Bearer ${token}` } },
+  })
+
+  const confirmSuspend = (role: 'owner' | 'customer', row: { id: string; email: string; suspended: boolean }) => {
+    const suspend = !row.suspended
+    const what = role === 'owner' ? 'seller' : 'customer'
+    Alert.alert(
+      suspend ? `Suspend this ${what}?` : `Reactivate this ${what}?`,
+      suspend
+        ? `${row.email} is logged out within 15 minutes and can't log in again${
+            role === 'owner' ? '; their store is hidden and takes no orders' : ''
+          } until you reactivate the account. Nothing is deleted.`
+        : `${row.email} can log in again${role === 'owner' ? ' and their store reopens' : ''}.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: suspend ? 'Suspend' : 'Reactivate',
+          style: suspend ? 'destructive' : 'default',
+          onPress: async () => {
+            try {
+              await setSuspended({ variables: { role, id: row.id, suspended: suspend } })
+              refetch()
+            } catch (err) {
+              Alert.alert('Could not change the account', errorMessage(err))
+            }
+          },
+        },
+      ],
+    )
+  }
+
+  const suspendButton = (role: 'owner' | 'customer', row: { id: string; email: string; suspended: boolean }) => (
+    <TouchableOpacity
+      style={[styles.suspendButton, row.suspended && styles.reactivateButton]}
+      onPress={() => confirmSuspend(role, row)}
+      accessibilityRole="button"
+      accessibilityLabel={`${row.suspended ? 'Reactivate' : 'Suspend'} ${row.email}`}
+    >
+      <Text style={[styles.suspendButtonText, row.suspended && styles.reactivateButtonText]}>
+        {row.suspended ? 'Reactivate' : 'Suspend'}
+      </Text>
+    </TouchableOpacity>
+  )
 
   const handleLogout = async () => {
     await logoutSession('admin')
@@ -116,7 +175,7 @@ export default function AdminDashboardScreen() {
   const handleDeleteStore = (storeId: string, storeName: string) => {
     Alert.alert(
       'Delete Store',
-      `Delete "${storeName}"? This permanently removes all its products, categories, and orders.`,
+      `Delete "${storeName}"? The store and its products disappear and the seller's account is deleted. Unshipped orders are cancelled; all orders are kept for the customers and the records.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -162,9 +221,14 @@ export default function AdminDashboardScreen() {
     <View style={styles.wrapper}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Cartly Admin</Text>
-        <TouchableOpacity onPress={handleLogout}>
-          <Text style={styles.logoutText}>Logout</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 16 }}>
+          <TouchableOpacity onPress={() => router.push('/account?role=admin' as any)} accessibilityRole="button">
+            <Text style={styles.logoutText}>Account</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleLogout}>
+            <Text style={styles.logoutText}>Logout</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
@@ -238,12 +302,16 @@ export default function AdminDashboardScreen() {
               <Text style={styles.emptyText}>No owners yet.</Text>
             ) : (
               owners.map((owner) => (
-                <View key={owner.id} style={styles.listRow}>
-                  <Text style={styles.listRowTitle}>{owner.email}</Text>
-                  <Text style={styles.listRowMeta}>
-                    {(owner.firstName || owner.lastName) ? `${owner.firstName || ''} ${owner.lastName || ''}`.trim() : 'No name set'}
-                    {owner.country ? ` · ${owner.country}` : ''}
-                  </Text>
+                <View key={owner.id} style={[styles.listRow, styles.accountRow]}>
+                  <View style={styles.accountInfo}>
+                    <Text style={styles.listRowTitle}>{owner.email}</Text>
+                    <Text style={styles.listRowMeta}>
+                      {(owner.firstName || owner.lastName) ? `${owner.firstName || ''} ${owner.lastName || ''}`.trim() : 'No name set'}
+                      {owner.country ? ` · ${owner.country}` : ''}
+                      {owner.suspended ? ' · Suspended' : ''}
+                    </Text>
+                  </View>
+                  {suspendButton('owner', owner)}
                 </View>
               ))
             )}
@@ -258,9 +326,15 @@ export default function AdminDashboardScreen() {
               <Text style={styles.emptyText}>No customers yet.</Text>
             ) : (
               customers.map((customer) => (
-                <View key={customer.id} style={styles.listRow}>
-                  <Text style={styles.listRowTitle}>{customer.email}</Text>
-                  <Text style={styles.listRowMeta}>{customer.fullName}</Text>
+                <View key={customer.id} style={[styles.listRow, styles.accountRow]}>
+                  <View style={styles.accountInfo}>
+                    <Text style={styles.listRowTitle}>{customer.email}</Text>
+                    <Text style={styles.listRowMeta}>
+                      {customer.fullName}
+                      {customer.suspended ? ' · Suspended' : ''}
+                    </Text>
+                  </View>
+                  {suspendButton('customer', customer)}
                 </View>
               ))
             )}
@@ -353,6 +427,12 @@ const styles = StyleSheet.create({
   },
   listRowTitle: { color: '#111111', fontWeight: '700', fontSize: 14, marginBottom: 2 },
   listRowMeta: { color: '#4A4A4A', fontSize: 12 },
+  accountRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  accountInfo: { flex: 1 },
+  suspendButton: { borderWidth: 1, borderColor: '#DC2626', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 8 },
+  suspendButtonText: { color: '#DC2626', fontWeight: '700', fontSize: 12 },
+  reactivateButton: { borderColor: '#15803D' },
+  reactivateButtonText: { color: '#15803D' },
   orderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

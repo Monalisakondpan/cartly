@@ -32,7 +32,14 @@ func setupAgentFixture(t *testing.T, slug string, llmProposals func(f *agentFixt
 	).Scan(&f.ownerID); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
-	t.Cleanup(func() { r.DB.Exec(ctx, `DELETE FROM users WHERE id = $1`, f.ownerID) })
+	t.Cleanup(func() {
+		// Stores no longer cascade away with their seller: remove the test
+		// store's products and the store first, then the seller.
+		r.DB.Exec(ctx, `DELETE FROM agent_proposals WHERE store_id IN (SELECT id FROM stores WHERE user_id = $1)`, f.ownerID)
+		r.DB.Exec(ctx, `DELETE FROM products WHERE store_id IN (SELECT id FROM stores WHERE user_id = $1)`, f.ownerID)
+		r.DB.Exec(ctx, `DELETE FROM stores WHERE user_id = $1`, f.ownerID)
+		r.DB.Exec(ctx, `DELETE FROM users WHERE id = $1`, f.ownerID)
+	})
 
 	if err := r.DB.QueryRow(ctx,
 		`INSERT INTO stores (user_id, name, slug) VALUES ($1, 'Agent Store', $2) RETURNING id`, f.ownerID, slug,

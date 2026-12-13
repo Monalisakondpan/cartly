@@ -23,6 +23,8 @@ const ExploreStores = lazy(() => import('./ExploreStores'))
 const ForgotPassword = lazy(() => import('./ForgotPassword'))
 const ResetPassword = lazy(() => import('./ResetPassword'))
 const CustomerOrders = lazy(() => import('./CustomerOrders'))
+const Account = lazy(() => import('./Account'))
+const NotFound = lazy(() => import('./NotFound'))
 
 function PageLoading() {
   return (
@@ -91,6 +93,7 @@ function App() {
           <Route path="/store/:slug/cart" element={<Cart />} />
           <Route path="/store/:slug/checkout" element={<Checkout />} />
           <Route path="/my-orders" element={<CustomerOrders />} />
+          <Route path="/account/:role" element={<Account />} />
           <Route path="/login" element={<Login onLoginSuccess={handleLoginSuccess} />} />
           <Route path="/register" element={<Register onLoginSuccess={handleLoginSuccess} />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -160,6 +163,7 @@ function App() {
               )
             }
           />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

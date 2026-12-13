@@ -12,19 +12,33 @@ import (
 
 // Order statuses and the moves a seller may make between them. Anything
 // else is refused: a status can't be made up, and an order can't go
-// backwards (shipped -> pending) or come back from cancelled.
+// backwards (shipped -> pending) or come back from cancelled or delivered.
 var orderTransitions = map[string][]string{
 	"pending":   {"paid", "cancelled"},
 	"paid":      {"shipped", "cancelled"},
-	"shipped":   {},
+	"shipped":   {"delivered"},
+	"delivered": {},
 	"cancelled": {},
+}
+
+// customerTransitions are the only moves a buyer may make: cancelling an
+// order the seller hasn't started on. Once it is paid, the seller decides.
+var customerTransitions = map[string][]string{
+	"pending": {"cancelled"},
+}
+
+// orderActor is who changes an order's status: the seller of its store or
+// the customer who placed it.
+type orderActor struct {
+	role string // "owner" or "customer"
+	id   string
 }
 
 // NextStatuses lists where an order in status s may go next.
 func NextStatuses(s string) []string { return orderTransitions[s] }
 
-func canMove(from, to string) bool {
-	for _, next := range orderTransitions[from] {
+func canMove(rules map[string][]string, from, to string) bool {
+	for _, next := range rules[from] {
 		if next == to {
 			return true
 		}
@@ -32,12 +46,19 @@ func canMove(from, to string) bool {
 	return false
 }
 
-// changeOrderStatus moves an order of this owner's store to a new status.
-// Cancelling puts the ordered quantities back in stock, in the same
-// transaction, so stock is never lost.
-func (r *Resolver) changeOrderStatus(ctx context.Context, ownerID, orderID, to string) (*model.Order, error) {
+// changeOrderStatus moves an order to a new status: a seller's order of
+// their store, or a customer's own order. Cancelling puts the ordered
+// quantities back in stock, in the same transaction, so stock is never lost.
+func (r *Resolver) changeOrderStatus(ctx context.Context, who orderActor, orderID, to string) (*model.Order, error) {
 	if _, known := orderTransitions[to]; !known {
-		return nil, apperr.New(apperr.BadInput, "status must be one of pending, paid, shipped or cancelled")
+		return nil, apperr.New(apperr.BadInput, "status must be one of pending, paid, shipped, delivered or cancelled")
+	}
+	rules, lockQuery := orderTransitions,
+		`SELECT o.status FROM orders o JOIN stores s ON s.id = o.store_id
+		 WHERE o.id = $1 AND s.user_id = $2 FOR UPDATE OF o`
+	if who.role == "customer" {
+		rules, lockQuery = customerTransitions,
+			`SELECT status FROM orders WHERE id = $1 AND customer_id = $2 FOR UPDATE`
 	}
 
 	tx, err := r.DB.Begin(ctx)
@@ -49,10 +70,7 @@ func (r *Resolver) changeOrderStatus(ctx context.Context, ownerID, orderID, to s
 	// Lock the order so two status changes can't interleave (e.g. two
 	// cancels restocking twice).
 	var from string
-	err = tx.QueryRow(ctx,
-		`SELECT o.status FROM orders o JOIN stores s ON s.id = o.store_id
-		 WHERE o.id = $1 AND s.user_id = $2 FOR UPDATE OF o`, orderID, ownerID,
-	).Scan(&from)
+	err = tx.QueryRow(ctx, lockQuery, orderID, who.id).Scan(&from)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.New(apperr.NotFound, "order not found or unauthorized")
 	}
@@ -61,7 +79,10 @@ func (r *Resolver) changeOrderStatus(ctx context.Context, ownerID, orderID, to s
 	}
 
 	if from != to {
-		if !canMove(from, to) {
+		if !canMove(rules, from, to) {
+			if who.role == "customer" {
+				return nil, apperr.New(apperr.Conflict, "an order that is %s can no longer be cancelled; contact the store", from)
+			}
 			return nil, apperr.New(apperr.Conflict, "an order that is %s can't be changed to %s", from, to)
 		}
 		if to == "cancelled" {

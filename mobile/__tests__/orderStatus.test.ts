@@ -6,7 +6,8 @@ describe('order status choices', () => {
   it('offers only moves the server accepts', () => {
     expect(statusChoices('pending')).toEqual(['pending', 'paid', 'cancelled'])
     expect(statusChoices('paid')).toEqual(['paid', 'shipped', 'cancelled'])
-    expect(statusChoices('shipped')).toEqual(['shipped'])
+    expect(statusChoices('shipped')).toEqual(['shipped', 'delivered'])
+    expect(statusChoices('delivered')).toEqual(['delivered'])
     expect(statusChoices('cancelled')).toEqual(['cancelled'])
   })
   it('never goes backwards or cancels a shipped order', () => {

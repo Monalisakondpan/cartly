@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import SessionIndicator from './SessionIndicator'
 
 vi.mock('@apollo/client/react', () => ({
@@ -13,7 +14,7 @@ describe('SessionIndicator', () => {
   it('renders nothing when there is no user data', () => {
     vi.mocked(useQuery).mockReturnValue(fake({ data: undefined }))
 
-    const { container } = render(<SessionIndicator token="fake-token" />)
+    const { container } = render(<SessionIndicator token="fake-token" />, { wrapper: MemoryRouter })
     expect(container).toBeEmptyDOMElement()
   })
 
@@ -22,8 +23,9 @@ describe('SessionIndicator', () => {
       data: { me: { email: 'owner@test.com', role: 'owner', name: 'Jane Doe' } },
     }))
 
-    render(<SessionIndicator token="fake-token" />)
+    render(<SessionIndicator token="fake-token" />, { wrapper: MemoryRouter })
     expect(screen.getByText('Jane Doe (Seller)')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Jane Doe (Seller)' })).toHaveAttribute('href', '/account/seller')
   })
 
   it('falls back to email when name is null', () => {
@@ -31,7 +33,7 @@ describe('SessionIndicator', () => {
       data: { me: { email: 'owner@test.com', role: 'owner', name: null } },
     }))
 
-    render(<SessionIndicator token="fake-token" />)
+    render(<SessionIndicator token="fake-token" />, { wrapper: MemoryRouter })
     expect(screen.getByText('owner@test.com (Seller)')).toBeInTheDocument()
   })
 
@@ -40,7 +42,7 @@ describe('SessionIndicator', () => {
       data: { me: { email: 'buyer@test.com', role: 'customer', name: 'John Buyer' } },
     }))
 
-    render(<SessionIndicator token="fake-token" />)
+    render(<SessionIndicator token="fake-token" />, { wrapper: MemoryRouter })
     expect(screen.getByText('John Buyer (Customer)')).toBeInTheDocument()
   })
 
@@ -49,7 +51,7 @@ describe('SessionIndicator', () => {
       data: { me: { email: 'admin@test.com', role: 'admin', name: null } },
     }))
 
-    render(<SessionIndicator token="fake-token" />)
+    render(<SessionIndicator token="fake-token" />, { wrapper: MemoryRouter })
     expect(screen.getByText('admin@test.com (Admin)')).toBeInTheDocument()
   })
 })

@@ -18,11 +18,17 @@ describe('OrderList', () => {
   })
 
   it('offers only the allowed next statuses', () => {
-    vi.mocked(useQuery).mockReturnValue(fake({ data: { myOrders: [order('1', 'paid'), order('2', 'shipped')] }, loading: false, refetch }))
+    vi.mocked(useQuery).mockReturnValue(fake({
+      data: { myOrders: [order('1', 'paid'), order('2', 'shipped'), order('3', 'delivered')] },
+      loading: false,
+      refetch,
+    }))
     render(<OrderList />)
     const paid = screen.getByLabelText('Status of order 1')
     expect(within(paid).getAllByRole('option').map((o) => o.textContent)).toEqual(['paid', 'shipped', 'cancelled'])
-    expect(screen.getByLabelText('Status of order 2')).toBeDisabled()
+    const shipped = screen.getByLabelText('Status of order 2')
+    expect(within(shipped).getAllByRole('option').map((o) => o.textContent)).toEqual(['shipped', 'delivered'])
+    expect(screen.getByLabelText('Status of order 3')).toBeDisabled()
   })
 
   it('shows the server reason when a change is refused', async () => {
@@ -39,5 +45,20 @@ describe('OrderList', () => {
     render(<OrderList />)
     await userEvent.selectOptions(screen.getByLabelText('Status of order 1'), 'cancelled')
     expect(update).not.toHaveBeenCalled()
+  })
+
+  it('shows where to ship each order and how to reach the buyer', () => {
+    const withAddress = {
+      ...order('1', 'paid'),
+      customerEmail: 'asha@example.com',
+      shipping: { fullName: 'Asha Rao', phone: '+91 98765 43210', line1: '12 MG Road', line2: null, city: 'Bengaluru', postalCode: '560001', country: 'India' },
+    }
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { myOrders: [withAddress, order('2', 'shipped')] }, loading: false, refetch }))
+    render(<OrderList />)
+    expect(screen.getByText('Asha Rao')).toBeInTheDocument()
+    expect(screen.getByText('Bengaluru 560001')).toBeInTheDocument()
+    expect(screen.getByText('Phone: +91 98765 43210')).toBeInTheDocument()
+    expect(screen.getByText('Email: asha@example.com')).toBeInTheDocument()
+    expect(screen.getByText(/No address \(placed before/)).toBeInTheDocument()
   })
 })

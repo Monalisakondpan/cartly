@@ -68,6 +68,22 @@ const CREATE_CATEGORY_MUTATION = gql`
   }
 `
 
+const UPDATE_CATEGORY_MUTATION = gql`
+  mutation UpdateCategory($id: ID!, $name: String, $slug: String) {
+    updateCategory(id: $id, input: { name: $name, slug: $slug }) {
+      id
+      name
+      slug
+    }
+  }
+`
+
+const DELETE_CATEGORY_MUTATION = gql`
+  mutation DeleteCategory($id: ID!) {
+    deleteCategory(id: $id)
+  }
+`
+
 type Store = { id: string; name: string; slug: string; description: string | null }
 type Product = {
   id: string
@@ -88,6 +104,8 @@ export default function DashboardScreen() {
   const [tokenLoaded, setTokenLoaded] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategorySlug, setNewCategorySlug] = useState('')
+  // Set while an existing category is being renamed in the same inputs.
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null)
 
   useEffect(() => {
     const loadToken = async () => {
@@ -130,6 +148,12 @@ export default function DashboardScreen() {
   const [createCategory, { loading: creatingCategory }] = useMutation(CREATE_CATEGORY_MUTATION, {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
+  const [updateCategory] = useMutation(UPDATE_CATEGORY_MUTATION, {
+    context: { headers: { authorization: `Bearer ${token}` } },
+  })
+  const [deleteCategory] = useMutation(DELETE_CATEGORY_MUTATION, {
+    context: { headers: { authorization: `Bearer ${token}` } },
+  })
 
   useFocusEffect(
     useCallback(() => {
@@ -165,6 +189,12 @@ export default function DashboardScreen() {
     })
   }
 
+  const resetCategoryForm = () => {
+    setEditingCategory(null)
+    setNewCategoryName('')
+    setNewCategorySlug('')
+  }
+
   const handleAddCategory = async () => {
     if (!store) return
     const problem = nameError(newCategoryName, 'Category name', 100) ?? slugError(newCategorySlug)
@@ -173,15 +203,54 @@ export default function DashboardScreen() {
       return
     }
     try {
-      await createCategory({
-        variables: { storeId: store.id, name: newCategoryName, slug: newCategorySlug },
-      })
-      setNewCategoryName('')
-      setNewCategorySlug('')
+      if (editingCategory) {
+        await updateCategory({ variables: { id: editingCategory.id, name: newCategoryName.trim(), slug: newCategorySlug } })
+      } else {
+        await createCategory({
+          variables: { storeId: store.id, name: newCategoryName, slug: newCategorySlug },
+        })
+      }
+      resetCategoryForm()
       refetchCategories()
     } catch (err) {
-      Alert.alert('Could not add the category', errorMessage(err))
+      Alert.alert(editingCategory ? 'Could not rename the category' : 'Could not add the category', errorMessage(err))
     }
+  }
+
+  const handleCategoryPress = (cat: Category) => {
+    Alert.alert(cat.name, 'What do you want to do with this category?', [
+      {
+        text: 'Rename',
+        onPress: () => {
+          setEditingCategory(cat)
+          setNewCategoryName(cat.name)
+          setNewCategorySlug(cat.slug)
+        },
+      },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () =>
+          Alert.alert('Delete this category?', `Products in "${cat.name}" stay in your store, without a category.`, [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete',
+              style: 'destructive',
+              onPress: async () => {
+                try {
+                  await deleteCategory({ variables: { id: cat.id } })
+                  if (editingCategory?.id === cat.id) resetCategoryForm()
+                  refetchCategories()
+                  refetchProducts()
+                } catch (err) {
+                  Alert.alert('Could not delete the category', errorMessage(err))
+                }
+              },
+            },
+          ]),
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ])
   }
 
   if (!tokenLoaded || storeLoading) {
@@ -206,6 +275,12 @@ export default function DashboardScreen() {
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/store-audit' as any)} accessibilityRole="button">
             <Text style={styles.ordersText}>AI Audit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/store-settings' as any)} accessibilityRole="button">
+            <Text style={styles.ordersText}>Store</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/account?role=owner' as any)} accessibilityRole="button">
+            <Text style={styles.ordersText}>Account</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>
             <Text style={styles.logoutText}>Logout</Text>
@@ -247,15 +322,26 @@ export default function DashboardScreen() {
               {creatingCategory ? (
                 <ActivityIndicator color="#fff" size="small" />
               ) : (
-                <Text style={styles.addCategoryButtonText}>Add</Text>
+                <Text style={styles.addCategoryButtonText}>{editingCategory ? 'Save' : 'Add'}</Text>
               )}
             </TouchableOpacity>
           </View>
+          {editingCategory ? (
+            <TouchableOpacity onPress={resetCategoryForm} accessibilityRole="button">
+              <Text style={styles.cancelEditText}>Renaming “{editingCategory.name}” · Cancel</Text>
+            </TouchableOpacity>
+          ) : null}
           <View style={styles.tagRow}>
             {categories.map((cat) => (
-              <View key={cat.id} style={styles.tag}>
-                <Text style={styles.tagText}>{cat.name}</Text>
-              </View>
+              <TouchableOpacity
+                key={cat.id}
+                style={styles.tag}
+                onPress={() => handleCategoryPress(cat)}
+                accessibilityRole="button"
+                accessibilityLabel={`Category ${cat.name}: rename or delete`}
+              >
+                <Text style={styles.tagText}>{cat.name} ✎</Text>
+              </TouchableOpacity>
             ))}
           </View>
         </View>
@@ -308,6 +394,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 22, fontWeight: '700', color: '#FFFFFF' },
   headerButtons: { flexDirection: 'row', gap: 16 },
   ordersText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  cancelEditText: { color: '#FF6600', fontSize: 12, marginBottom: 8 },
   logoutText: { color: '#FF6600', fontSize: 14 },
   container: { flex: 1 },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFFFFF' },

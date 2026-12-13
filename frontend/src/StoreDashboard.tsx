@@ -100,7 +100,7 @@ function StoreDashboard() {
 
   const handleDeleteStore = async () => {
     const confirmed = window.confirm(
-      'Are you sure you want to delete your store? This will permanently delete all products, categories, and order history. This cannot be undone.'
+      'Close your store? It and its products disappear from Cartly and can\'t be reopened. Orders that haven\'t shipped are cancelled; all orders stay in your customers\' history. You keep your account and can open a new store.'
     )
     if (!confirmed) return
 
@@ -226,7 +226,7 @@ function StoreDashboard() {
             onClick={handleDeleteStore}
             style={{ background: 'var(--color-error)' }}
           >
-            Delete Store
+            Close Store
           </button>
         </div>
       </div>

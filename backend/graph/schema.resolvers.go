@@ -111,10 +111,11 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 	}
 	var user model.AuthUser
 	var passwordHash string
+	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, role, password_hash FROM users WHERE email = $1`,
+		`SELECT id, email, role, password_hash, suspended_at IS NOT NULL FROM users WHERE email = $1`,
 		input.Email,
-	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash)
+	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash, &suspended)
 	if err != nil {
 		burnPasswordCheck(input.Password)
 		r.recordLoginFailure(ctx, "owner", input.Email)
@@ -125,6 +126,10 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 		return nil, errInvalidLogin
 	}
 	r.clearLoginFailures(ctx, "owner", input.Email)
+	// Said only after a correct password, so it reveals nothing to a guesser.
+	if suspended {
+		return nil, ErrSuspended
+	}
 	token, err := auth.GenerateToken(user.ID, user.Role, r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -323,6 +328,16 @@ func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCa
 	return &category, nil
 }
 
+// UpdateCategory is the resolver for the updateCategory field.
+func (r *mutationResolver) UpdateCategory(ctx context.Context, id string, input model.UpdateCategoryInput) (*model.Category, error) {
+	return r.updateCategory(ctx, id, input)
+}
+
+// DeleteCategory is the resolver for the deleteCategory field.
+func (r *mutationResolver) DeleteCategory(ctx context.Context, id string) (bool, error) {
+	return r.deleteCategory(ctx, id)
+}
+
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
 	if err := email.ValidAddress(input.Email); err != nil {
@@ -385,10 +400,11 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 	}
 	var customer model.Customer
 	var passwordHash string
+	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, full_name, password_hash FROM customers WHERE email = $1`,
+		`SELECT id, email, full_name, password_hash, suspended_at IS NOT NULL FROM customers WHERE email = $1`,
 		input.Email,
-	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash)
+	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash, &suspended)
 	if err != nil {
 		burnPasswordCheck(input.Password)
 		r.recordLoginFailure(ctx, "customer", input.Email)
@@ -399,6 +415,9 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 		return nil, errInvalidLogin
 	}
 	r.clearLoginFailures(ctx, "customer", input.Email)
+	if suspended {
+		return nil, ErrSuspended
+	}
 	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -440,6 +459,19 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 
 	if err := validOrderItems(input.Items); err != nil {
 		return nil, err
+	}
+	ship := input.Shipping
+	if err := validShipping(ship); err != nil {
+		return nil, err
+	}
+	var storeOpen bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM stores WHERE id = $1 AND closed_at IS NULL AND `+ownerNotSuspended+`)`,
+		input.StoreID).Scan(&storeOpen); err != nil {
+		return nil, err
+	}
+	if !storeOpen {
+		return nil, apperr.New(apperr.NotFound, "this store is not taking orders")
 	}
 
 	type lineItem struct {
@@ -497,10 +529,12 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 
 	var order model.Order
 	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key)
-		 VALUES ($1, $2, 'pending', $3, $4)
+		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key,
+		     ship_full_name, ship_phone, ship_line1, ship_line2, ship_city, ship_postal_code, ship_country)
+		 VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		 RETURNING id, store_id, customer_id, status, total`,
 		input.StoreID, user.UserID, total.String(), input.IdempotencyKey,
+		ship.FullName, ship.Phone, ship.Line1, ship.Line2, ship.City, ship.PostalCode, ship.Country,
 	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
 	if hasKey && isDuplicateIdempotencyKey(err) {
 		// The same checkout was submitted twice at once and the other request
@@ -538,8 +572,14 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		return nil, err
 	}
 
+	order.Shipping = &model.ShippingAddress{
+		FullName: ship.FullName, Phone: ship.Phone, Line1: ship.Line1, Line2: ship.Line2,
+		City: ship.City, PostalCode: ship.PostalCode, Country: ship.Country,
+	}
+
 	var customerEmail, customerName string
 	if emailErr := r.DB.QueryRow(ctx, `SELECT email, full_name FROM customers WHERE id = $1`, user.UserID).Scan(&customerEmail, &customerName); emailErr == nil {
+		order.CustomerEmail = &customerEmail
 		r.Mailer.SendAsync(customerEmail, email.OrderConfirmation(customerName, order.ID, total.String()), "order_confirmation")
 	}
 
@@ -552,7 +592,16 @@ func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-	return r.changeOrderStatus(ctx, user.UserID, orderID, input.Status)
+	return r.changeOrderStatus(ctx, orderActor{role: "owner", id: user.UserID}, orderID, input.Status)
+}
+
+// CancelMyOrder is the resolver for the cancelMyOrder field.
+func (r *mutationResolver) CancelMyOrder(ctx context.Context, orderID string) (*model.Order, error) {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil || user.Role != "customer" {
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
+	}
+	return r.changeOrderStatus(ctx, orderActor{role: "customer", id: user.UserID}, orderID, "cancelled")
 }
 
 // GenerateProductDescription is the resolver for the generateProductDescription field.
@@ -590,46 +639,18 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 	defer tx.Rollback(ctx)
 
 	var storeID string
-	err = tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID)
-	if err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID); err != nil {
 		return false, apperr.New(apperr.NotFound, "store not found")
 	}
-
-	_, err = tx.Exec(ctx,
-		`DELETE FROM order_items
-		 USING orders
-		 WHERE order_items.order_id = orders.id
-		   AND orders.store_id = $1`,
-		storeID,
-	)
+	// Closed, not deleted: the orders stay for the customers and the records.
+	cancelled, err := closeStore(ctx, tx, storeID)
 	if err != nil {
 		return false, err
 	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM orders WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM products WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM categories WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
-	_, err = tx.Exec(ctx, `DELETE FROM stores WHERE id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-
+	zlog.Info().Str("store_id", storeID).Int64("orders_cancelled", cancelled).Msg("store closed by its seller")
 	return true, nil
 }
 
@@ -685,43 +706,29 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 	}
 	defer tx.Rollback(ctx)
 
-	var ownerID string
-	err = tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, storeID).Scan(&ownerID)
-	if err != nil {
+	var ownerID *string
+	if err := tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1 AND closed_at IS NULL`, storeID).Scan(&ownerID); err != nil {
 		return false, apperr.New(apperr.NotFound, "store not found")
 	}
-
-	_, err = tx.Exec(ctx,
-		`DELETE FROM order_items USING orders WHERE order_items.order_id = orders.id AND orders.store_id = $1`,
-		storeID,
-	)
+	// The store is closed and its orders kept; only the seller's account
+	// is deleted, and its sessions ended.
+	cancelled, err := closeStore(ctx, tx, storeID)
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM orders WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
+	if ownerID != nil {
+		if err := auth.RevokeAllRefreshTokens(ctx, tx, *ownerID, "owner"); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, *ownerID); err != nil {
+			return false, err
+		}
 	}
-	_, err = tx.Exec(ctx, `DELETE FROM products WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM categories WHERE store_id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM stores WHERE id = $1`, storeID)
-	if err != nil {
-		return false, err
-	}
-	_, err = tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, ownerID)
-	if err != nil {
-		return false, err
-	}
-
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
+	zlog.Info().Str("store_id", storeID).Str("admin_id", user.UserID).Int64("orders_cancelled", cancelled).
+		Msg("store closed and seller account deleted by admin")
 	return true, nil
 }
 
@@ -744,6 +751,20 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken *strin
 		}
 		zlog.Error().Err(err).Msg("refresh token rotation failed")
 		return nil, apperr.New(apperr.Unavailable, "could not refresh your session, please log in again")
+	}
+
+	// Suspension revokes every refresh token; this also catches a refresh
+	// that raced with it.
+	if suspended, err := r.isSuspended(ctx, subjectRole, subjectID); err != nil {
+		return nil, err
+	} else if suspended {
+		if err := auth.RevokeAllRefreshTokens(ctx, r.DB, subjectID, subjectRole); err != nil {
+			return nil, err
+		}
+		if cookieRole != "" {
+			session.ClearRefreshCookie(ctx, cookieRole)
+		}
+		return nil, ErrSuspended
 	}
 
 	newToken, err := auth.GenerateToken(subjectID, subjectRole, r.Config.JWTSecret)
@@ -793,6 +814,11 @@ func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
 	session.ClearRefreshCookie(ctx, user.Role)
 	zlog.Info().Str("subject_id", user.UserID).Str("role", user.Role).Msg("all sessions revoked by user")
 	return true, nil
+}
+
+// ChangePassword is the resolver for the changePassword field.
+func (r *mutationResolver) ChangePassword(ctx context.Context, currentPassword string, newPassword string) (bool, error) {
+	return r.changePassword(ctx, currentPassword, newPassword)
 }
 
 // RequestPasswordReset is the resolver for the requestPasswordReset field.
@@ -913,6 +939,11 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	return true, nil
 }
 
+// AdminSetAccountSuspended is the resolver for the adminSetAccountSuspended field.
+func (r *mutationResolver) AdminSetAccountSuspended(ctx context.Context, role string, id string, suspended bool) (bool, error) {
+	return r.setAccountSuspended(ctx, role, id, suspended)
+}
+
 // RunStoreAuditAgent is the resolver for the runStoreAuditAgent field.
 func (r *mutationResolver) RunStoreAuditAgent(ctx context.Context) ([]*model.AgentProposal, error) {
 	return r.runStoreAudit(ctx)
@@ -939,8 +970,8 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 		return nil, apperr.New(apperr.BadInput, "search must be at most %d characters", MaxSearchLength)
 	}
 	if search != nil && *search != "" {
-		query += fmt.Sprintf(" AND name ILIKE $%d", argPos)
-		args = append(args, "%"+*search+"%")
+		query += fmt.Sprintf(` AND name ILIKE $%d ESCAPE '\'`, argPos)
+		args = append(args, "%"+likeEscape(*search)+"%")
 		argPos++
 	}
 
@@ -1019,7 +1050,7 @@ func (r *queryResolver) Categories(ctx context.Context, storeID string) ([]*mode
 func (r *queryResolver) StoreBySlug(ctx context.Context, slug string) (*model.Store, error) {
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND ` + ownerNotSuspended,
 		slug,
 	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
@@ -1183,7 +1214,7 @@ func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats
 	// One round trip instead of four.
 	var stats model.PlatformStats
 	err := r.DB.QueryRow(ctx, `SELECT
-		(SELECT COUNT(*) FROM stores),
+		(SELECT COUNT(*) FROM stores WHERE closed_at IS NULL),
 		(SELECT COUNT(*) FROM users WHERE role = 'owner'),
 		(SELECT COUNT(*) FROM customers),
 		(SELECT COUNT(*) FROM orders)`,
@@ -1201,7 +1232,7 @@ func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32)
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND ` + ownerNotSuspended + ` ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1268,7 +1299,7 @@ func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, first_name, last_name, country FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, email, first_name, last_name, country, suspended_at IS NOT NULL FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1279,7 +1310,7 @@ func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int
 	var owners []*model.OwnerWithStats
 	for rows.Next() {
 		var o model.OwnerWithStats
-		if err := rows.Scan(&o.ID, &o.Email, &o.FirstName, &o.LastName, &o.Country); err != nil {
+		if err := rows.Scan(&o.ID, &o.Email, &o.FirstName, &o.LastName, &o.Country, &o.Suspended); err != nil {
 			return nil, err
 		}
 		owners = append(owners, &o)
@@ -1299,7 +1330,7 @@ func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, full_name FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, email, full_name, suspended_at IS NOT NULL FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1310,7 +1341,7 @@ func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *
 	var customers []*model.CustomerWithStats
 	for rows.Next() {
 		var c model.CustomerWithStats
-		if err := rows.Scan(&c.ID, &c.Email, &c.FullName); err != nil {
+		if err := rows.Scan(&c.ID, &c.Email, &c.FullName, &c.Suspended); err != nil {
 			return nil, err
 		}
 		customers = append(customers, &c)

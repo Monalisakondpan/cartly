@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@apollo/client/react'
+import { useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
+import { DeliveryDetails } from './ShippingForm'
+import type { ShippingAddress } from './shipping'
 import { ORDERS_PAGE_SIZE } from './pagination'
 
 const CUSTOMER_ORDERS_QUERY = gql`
@@ -13,6 +15,15 @@ const CUSTOMER_ORDERS_QUERY = gql`
       createdAt
       status
       total
+      shipping {
+        fullName
+        phone
+        line1
+        line2
+        city
+        postalCode
+        country
+      }
       items {
         id
         productName
@@ -30,12 +41,23 @@ export type CustomerOrder = {
   status: string
   total: number
   items: { id: string; productName: string | null; quantity: number; priceAtPurchase: number }[]
+  shipping?: ShippingAddress | null
 }
+
+const CANCEL_ORDER_MUTATION = gql`
+  mutation CancelMyOrder($orderId: ID!) {
+    cancelMyOrder(orderId: $orderId) {
+      id
+      status
+    }
+  }
+`
 
 const STATUS_LABELS: Record<string, string> = {
   pending: 'Pending',
   paid: 'Paid',
   shipped: 'Shipped',
+  delivered: 'Delivered',
   cancelled: 'Cancelled',
 }
 
@@ -56,6 +78,19 @@ function CustomerOrders() {
     skip: !token,
     fetchPolicy: 'network-only',
   })
+
+  const [cancelOrder, { loading: cancelling }] = useMutation(CANCEL_ORDER_MUTATION)
+  const [cancelError, setCancelError] = useState<string | null>(null)
+
+  const handleCancel = async (orderId: string) => {
+    if (!window.confirm(`Cancel order #${orderId}? This can't be undone.`)) return
+    setCancelError(null)
+    try {
+      await cancelOrder({ variables: { orderId }, context: { headers: { authorization: `Bearer ${token}` } } })
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Could not cancel the order, please try again.')
+    }
+  }
 
   if (!token) {
     return (
@@ -79,6 +114,11 @@ function CustomerOrders() {
     <div style={{ maxWidth: '800px', margin: '0 auto', padding: '40px 20px' }}>
       <BackButton to="/explore" label="Back to stores" />
       <h1 style={{ marginTop: '16px' }}>My Orders</h1>
+      {cancelError && (
+        <p role="alert" style={{ color: 'var(--color-error)' }}>
+          {cancelError}
+        </p>
+      )}
       {loading ? (
         <p>Loading your orders...</p>
       ) : error ? (
@@ -107,9 +147,21 @@ function CustomerOrders() {
                     </li>
                   ))}
                 </ul>
+                <DeliveryDetails shipping={o.shipping} />
                 <p style={{ margin: 0 }}>
                   <strong>Total: ${Number(o.total).toFixed(2)}</strong>
                 </p>
+                {o.status === 'pending' && (
+                  <button
+                    className="secondary"
+                    style={{ marginTop: '10px' }}
+                    disabled={cancelling}
+                    onClick={() => handleCancel(o.id)}
+                    aria-label={`Cancel order ${o.id}`}
+                  >
+                    Cancel order
+                  </button>
+                )}
               </li>
             ))}
           </ul>

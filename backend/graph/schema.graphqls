@@ -111,8 +111,16 @@ input NewCategory {
   name: String!
   slug: String!
 }
+input UpdateCategoryInput {
+  name: String
+  slug: String
+}
 extend type Mutation {
   createCategory(input: NewCategory!): Category!
+  "Renames a category of the seller's store. Omitted fields are kept."
+  updateCategory(id: ID!, input: UpdateCategoryInput!): Category!
+  "Deletes a category of the seller's store. Its products stay, without a category."
+  deleteCategory(id: ID!): Boolean!
 }
 extend type Query {
   categories(storeId: ID!): [Category!]!
@@ -169,6 +177,10 @@ type Order {
   status: String!
   total: Float!
   items: [OrderItem!]!
+  "Delivery address. Null only for orders placed before addresses were collected."
+  shipping: ShippingAddress
+  "The buyer's email, so the seller can contact them about delivery."
+  customerEmail: String
 }
 extend type Query {
   "The logged-in customer's orders across all stores, newest first. limit 1-100 (default 50)."
@@ -178,6 +190,27 @@ input NewOrder {
   storeId: ID!
   items: [OrderItemInput!]!
   idempotencyKey: String
+  "Where to deliver the order. Required: without it the seller can't ship."
+  shipping: ShippingAddressInput!
+}
+input ShippingAddressInput {
+  fullName: String!
+  phone: String!
+  line1: String!
+  line2: String
+  city: String!
+  postalCode: String!
+  country: String!
+}
+"Delivery address saved with the order, so later changes can't rewrite past orders."
+type ShippingAddress {
+  fullName: String!
+  phone: String!
+  line1: String!
+  line2: String
+  city: String!
+  postalCode: String!
+  country: String!
 }
 extend type Mutation {
   createOrder(input: NewOrder!): Order!
@@ -190,7 +223,10 @@ input UpdateOrderStatusInput {
   status: String!
 }
 extend type Mutation {
+  "Seller: moves an order of their store on (pending, paid, shipped, delivered) or cancels it before shipping."
   updateOrderStatus(orderId: ID!, input: UpdateOrderStatusInput!): Order!
+  "Customer: cancels their own order while it is still pending. Its items go back into stock."
+  cancelMyOrder(orderId: ID!): Order!
 }
 extend type Mutation {
   generateProductDescription(name: String!, keywords: String): String!
@@ -267,6 +303,12 @@ extend type Mutation {
   logout(refreshToken: String, role: String): Boolean!
   "Ends every session of the logged-in account, on all devices."
   logoutAllDevices: Boolean!
+  """
+  Changes the logged-in account's password. The current password is required,
+  wrong guesses count toward the login lock, and every session ends, so the
+  user logs in again with the new password everywhere.
+  """
+  changePassword(currentPassword: String!, newPassword: String!): Boolean!
 }
 
 extend type Query {
@@ -296,12 +338,16 @@ type OwnerWithStats {
   firstName: String
   lastName: String
   country: String
+  "True while an admin has suspended the account."
+  suspended: Boolean!
 }
 
 type CustomerWithStats {
   id: ID!
   email: String!
   fullName: String!
+  "True while an admin has suspended the account."
+  suspended: Boolean!
 }
 
 type OrderWithDetails {
@@ -318,6 +364,15 @@ extend type Query {
   allOwners(limit: Int, offset: Int): [OwnerWithStats!]!
   allCustomers(limit: Int, offset: Int): [CustomerWithStats!]!
   allOrders(limit: Int, offset: Int): [OrderWithDetails!]!
+}
+
+extend type Mutation {
+  """
+  Admin: suspends (suspended: true) or reactivates a seller (role owner) or
+  customer account. A suspended account can't log in, its sessions end, and a
+  suspended seller's store is hidden and takes no orders. Nothing is deleted.
+  """
+  adminSetAccountSuspended(role: String!, id: ID!, suspended: Boolean!): Boolean!
 }
 
 type AgentProposal {

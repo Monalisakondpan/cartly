@@ -1,7 +1,8 @@
+import { useState } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity, Image } from 'react-native'
+import { FlatList, ScrollView, StyleSheet, Text, TextInput, View, ActivityIndicator, TouchableOpacity, Image } from 'react-native'
 import { imageUri } from '../../config'
 import { ErrorNotice } from '../../components/error-notice'
 
@@ -17,14 +18,23 @@ const STORE_BY_SLUG_QUERY = gql`
 `
 
 const PRODUCTS_QUERY = gql`
-  query Products($storeId: ID!) {
-    products(storeId: $storeId) {
+  query Products($storeId: ID!, $search: String, $categoryId: ID) {
+    products(storeId: $storeId, search: $search, categoryId: $categoryId, limit: 100) {
       id
       name
       slug
       price
       stockQuantity
       imageUrl
+    }
+  }
+`
+
+const CATEGORIES_QUERY = gql`
+  query StoreCategories($storeId: ID!) {
+    categories(storeId: $storeId) {
+      id
+      name
     }
   }
 `
@@ -41,10 +51,20 @@ export default function StorefrontScreen() {
   })
   const store = storeData?.storeBySlug
 
+  // The search is sent when the shopper submits it, not on every keystroke.
+  const [searchText, setSearchText] = useState('')
+  const [search, setSearch] = useState('')
+  const [categoryId, setCategoryId] = useState('')
   const { data: productsData, loading: productsLoading } = useQuery<{ products: Product[] }>(PRODUCTS_QUERY, {
+    variables: { storeId: store?.id, search: search || null, categoryId: categoryId || null },
+    skip: !store,
+  })
+  const { data: categoryData } = useQuery<{ categories: { id: string; name: string }[] }>(CATEGORIES_QUERY, {
     variables: { storeId: store?.id },
     skip: !store,
   })
+  const categories = categoryData?.categories ?? []
+  const filtering = search !== '' || categoryId !== ''
 
   if (storeLoading) {
     return (
@@ -83,6 +103,39 @@ export default function StorefrontScreen() {
 
       <View style={styles.container}>
         <Text style={styles.sectionTitle}>Products</Text>
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search products"
+            accessibilityLabel="Search products"
+            placeholderTextColor="#9a9a9a"
+            value={searchText}
+            onChangeText={setSearchText}
+            onSubmitEditing={() => setSearch(searchText.trim())}
+            returnKeyType="search"
+            maxLength={100}
+            autoCapitalize="none"
+          />
+          <TouchableOpacity style={styles.searchButton} onPress={() => setSearch(searchText.trim())} accessibilityRole="button">
+            <Text style={styles.searchButtonText}>Search</Text>
+          </TouchableOpacity>
+        </View>
+        {categories.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chips} contentContainerStyle={styles.chipsContent}>
+            {[{ id: '', name: 'All' }, ...categories].map((c) => (
+              <TouchableOpacity
+                key={c.id || 'all'}
+                style={[styles.chip, categoryId === c.id && styles.chipActive]}
+                onPress={() => setCategoryId(c.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: categoryId === c.id }}
+                accessibilityLabel={c.id ? `Category ${c.name}` : 'All categories'}
+              >
+                <Text style={[styles.chipText, categoryId === c.id && styles.chipTextActive]}>{c.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        ) : null}
 
         {productsLoading ? (
           <ActivityIndicator size="small" color="#FF6600" />
@@ -110,7 +163,9 @@ export default function StorefrontScreen() {
                 </Text>
               </TouchableOpacity>
             )}
-            ListEmptyComponent={<Text style={styles.emptyText}>No products yet.</Text>}
+            ListEmptyComponent={
+              <Text style={styles.emptyText}>{filtering ? 'No products match your search.' : 'No products yet.'}</Text>
+            }
           />
         )}
       </View>
@@ -142,6 +197,16 @@ const styles = StyleSheet.create({
   cartButtonText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
   container: { flex: 1, paddingHorizontal: 16, paddingTop: 16 },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: '#111111', marginBottom: 12 },
+  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  searchInput: { flex: 1, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, color: '#111111' },
+  searchButton: { backgroundColor: '#FF6600', borderRadius: 8, paddingHorizontal: 14, justifyContent: 'center' },
+  searchButtonText: { color: '#FFFFFF', fontWeight: '700' },
+  chips: { flexGrow: 0, marginBottom: 12 },
+  chipsContent: { gap: 8 },
+  chip: { borderWidth: 1, borderColor: '#E5E5E5', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  chipActive: { backgroundColor: '#FF6600', borderColor: '#FF6600' },
+  chipText: { color: '#4A4A4A', fontSize: 13 },
+  chipTextActive: { color: '#FFFFFF', fontWeight: '700' },
   list: { paddingBottom: 40 },
   row: { justifyContent: 'space-between' },
   productCard: {
