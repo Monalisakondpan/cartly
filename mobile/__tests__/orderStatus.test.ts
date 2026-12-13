@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { canMoveTo, statusChoices } from '../orderStatus'
+import { orderItemName } from '../orderStatus'
 
 describe('order status choices', () => {
   it('offers only moves the server accepts', () => {
@@ -13,5 +14,13 @@ describe('order status choices', () => {
     expect(canMoveTo('shipped', 'cancelled')).toBe(false)
     expect(canMoveTo('paid', 'pending')).toBe(false)
     expect(canMoveTo('pending', 'paid')).toBe(true)
+  })
+})
+
+describe('orderItemName', () => {
+  it('shows the product name, or says the product is gone', () => {
+    expect(orderItemName({ productId: '12', productName: 'Ceramic Mug' })).toBe('Ceramic Mug')
+    expect(orderItemName({ productId: '12', productName: null })).toBe('Product #12 (no longer listed)')
+    expect(orderItemName({ productId: '12', productName: '  ' })).toBe('Product #12 (no longer listed)')
   })
 })

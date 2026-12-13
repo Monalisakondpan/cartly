@@ -4,19 +4,23 @@ import { gql } from '@apollo/client'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { tokenStore } from '../tokenStore'
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
-import { canMoveTo, statusChoices } from '../orderStatus'
+import { canMoveTo, orderItemName, statusChoices } from '../orderStatus'
+import { formatMoney } from '../cart'
+import { Pager } from '../components/pager'
+import { PAGE_SIZE, pageOf } from '../paging'
 import { errorMessage } from '../errors'
 import { ErrorNotice } from '../components/error-notice'
 
 const MY_ORDERS_QUERY = gql`
-  query MyOrders {
-    myOrders {
+  query MyOrders($limit: Int, $offset: Int) {
+    myOrders(limit: $limit, offset: $offset) {
       id
       status
       total
       items {
         id
         productId
+        productName
         quantity
         priceAtPurchase
       }
@@ -33,7 +37,7 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
   }
 `
 
-type OrderItem = { id: string; productId: string; quantity: number; priceAtPurchase: number }
+type OrderItem = { id: string; productId: string; productName: string | null; quantity: number; priceAtPurchase: number }
 type Order = { id: string; status: string; total: number; items: OrderItem[] }
 
 export default function OrdersScreen() {
@@ -49,8 +53,10 @@ export default function OrdersScreen() {
     })
   }, [])
 
+  const [offset, setOffset] = useState(0)
   const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
     skip: !token,
+    variables: { limit: PAGE_SIZE + 1, offset },
     context: { headers: { authorization: `Bearer ${token}` } },
   })
 
@@ -95,7 +101,8 @@ export default function OrdersScreen() {
 
   if (error && !data) return <ErrorNotice error={error} onRetry={() => refetch()} />
 
-  const orders = data?.myOrders || []
+  const ordersPage = pageOf(data?.myOrders)
+  const orders = ordersPage.items
 
   return (
     <View style={styles.wrapper}>
@@ -106,16 +113,17 @@ export default function OrdersScreen() {
         style={styles.container}
         data={orders}
         keyExtractor={(item) => item.id}
+        ListFooterComponent={<Pager offset={offset} hasNext={ordersPage.hasNext} onChange={setOffset} />}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => (
           <View style={styles.orderCard}>
             <Text style={styles.orderTitle}>Order #{item.id}</Text>
             {item.items.map((li) => (
               <Text key={li.id} style={styles.itemText}>
-                Product #{li.productId} × {li.quantity} — ${(li.priceAtPurchase * li.quantity).toFixed(2)}
+                {orderItemName(li)} × {li.quantity} — {formatMoney(Math.round(li.priceAtPurchase * 100) * li.quantity)}
               </Text>
             ))}
-            <Text style={styles.totalText}>Total: ${item.total}</Text>
+            <Text style={styles.totalText}>Total: {formatMoney(Math.round(item.total * 100))}</Text>
 
             <View style={styles.statusRow}>
               {statusChoices(item.status).map((status) => (
