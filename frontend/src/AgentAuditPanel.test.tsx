@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import AgentAuditPanel, { describeChange } from './AgentAuditPanel'
+import AgentAuditPanel from './AgentAuditPanel'
+import { describeChange } from './describeChange'
 
 vi.mock('@apollo/client/react', () => ({
   useQuery: vi.fn(),
@@ -9,6 +10,8 @@ vi.mock('@apollo/client/react', () => ({
 }))
 
 import { useQuery, useMutation } from '@apollo/client/react'
+import { fake, operationName } from './test/fakes'
+import type { DocumentNode } from 'graphql'
 
 const proposal = {
   id: '7',
@@ -41,20 +44,20 @@ describe('AgentAuditPanel', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(useMutation).mockImplementation(((doc: any) => {
-      const name = doc?.definitions?.[0]?.name?.value
+    vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => {
+      const name = operationName(doc)
       return name === 'RunStoreAuditAgent' ? [runAudit, { loading: false }] : [review, { loading: false }]
-    }) as any)
+    }))
   })
 
   it('shows an empty state when nothing is pending', () => {
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     expect(screen.getByText('No suggestions waiting for review.')).toBeInTheDocument()
   })
 
   it('renders a pending proposal with its reasoning', () => {
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [proposal] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [proposal] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     expect(screen.getByText(/Ceramic Mug/)).toBeInTheDocument()
     expect(screen.getByText('Add 20 units to stock')).toBeInTheDocument()
@@ -62,7 +65,7 @@ describe('AgentAuditPanel', () => {
   })
 
   it('approving sends the decision and refreshes products', async () => {
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [proposal] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [proposal] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     await userEvent.click(screen.getByText('Approve'))
     expect(review).toHaveBeenCalledWith({ variables: { proposalId: '7', approve: true }, refetchQueries: ['Products'] })
@@ -70,14 +73,14 @@ describe('AgentAuditPanel', () => {
   })
 
   it('rejecting does not refresh products', async () => {
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [proposal] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [proposal] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     await userEvent.click(screen.getByText('Reject'))
     expect(review).toHaveBeenCalledWith({ variables: { proposalId: '7', approve: false }, refetchQueries: [] })
   })
 
   it('running the audit reports how many suggestions were created', async () => {
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     await userEvent.click(screen.getByText('Run Audit'))
     expect(runAudit).toHaveBeenCalled()
@@ -86,7 +89,7 @@ describe('AgentAuditPanel', () => {
 
   it('shows the server error when the audit fails', async () => {
     runAudit.mockRejectedValueOnce(new Error('the AI agent could not complete the audit, please try again later'))
-    vi.mocked(useQuery).mockReturnValue({ data: { agentProposals: [] }, loading: false, refetch } as any)
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     await userEvent.click(screen.getByText('Run Audit'))
     expect(await screen.findByText(/could not complete the audit/)).toBeInTheDocument()

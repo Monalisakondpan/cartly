@@ -1,5 +1,5 @@
 import { API_URL } from './config'
-import { OWNER_SESSION, TOKEN_SETS, refreshSession, CLIENT_HEADERS, type TokenSet } from './session'
+import { OWNER_SESSION, refreshSession, sessionForToken, CLIENT_HEADERS, type TokenSet } from './session'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApolloClient, InMemoryCache, HttpLink, ApolloLink, from, Observable } from '@apollo/client'
@@ -43,15 +43,14 @@ const authLink = new ApolloLink((operation, forward) => {
 
       if (existingHeaders.authorization) {
         const rawToken = existingHeaders.authorization.replace('Bearer ', '')
-        for (const set of TOKEN_SETS) {
-          const stored = localStorage.getItem(set.tokenKey)
-          if (stored === rawToken) {
-            const validToken = await getValidToken(set)
-            operation.setContext({
-              headers: { ...existingHeaders, authorization: validToken ? `Bearer ${validToken}` : '' },
-            })
-            break
-          }
+        // A page may hold a token that has since been refreshed: send the
+        // session's current token, found by the role the token was issued for.
+        const set = sessionForToken(rawToken)
+        if (set) {
+          const validToken = await getValidToken(set)
+          operation.setContext({
+            headers: { ...existingHeaders, authorization: validToken ? `Bearer ${validToken}` : '' },
+          })
         }
       } else {
         const validToken = await getValidToken(OWNER_SESSION)

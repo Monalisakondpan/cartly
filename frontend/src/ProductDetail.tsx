@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { addToCart, cartCount as countCart } from './cartUtils'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -35,7 +36,6 @@ function ProductDetail() {
   const { slug, productSlug } = useParams<{ slug: string; productSlug: string }>()
   const navigate = useNavigate()
   const [quantity, setQuantity] = useState(1)
-  const [cartCount, setCartCount] = useState(0)
   const customerToken = localStorage.getItem('customerToken')
   const ownerToken = localStorage.getItem('token')
   const isCustomerLoggedIn = !!customerToken
@@ -52,16 +52,11 @@ function ProductDetail() {
   })
   const product = productData?.productBySlug
 
-  const refreshCartCount = () => {
-    const cartKey = `cart_${slug}`
-    const stored = JSON.parse(localStorage.getItem(cartKey) || '[]')
-    const count = stored.reduce((sum: number, item: any) => sum + item.quantity, 0)
-    setCartCount(count)
-  }
-
-  useEffect(() => {
-    refreshCartCount()
-  }, [slug])
+  // The count is read from the saved cart on every render; bumping this
+  // re-renders after the cart changes.
+  const [, setCartVersion] = useState(0)
+  const cartCount = countCart(`cart_${slug}`)
+  const refreshCartCount = () => setCartVersion((v) => v + 1)
 
   const handleCustomerLogout = async () => {
     await logoutSession(CUSTOMER_SESSION)
@@ -75,29 +70,16 @@ function ProductDetail() {
     return <p style={{ textAlign: 'center', marginTop: '60px' }}>Product not found.</p>
 
   const addItemToCart = () => {
-    const cartKey = `cart_${store.slug}`
-    const existingCart = JSON.parse(localStorage.getItem(cartKey) || '[]')
-
-    const existingIndex = existingCart.findIndex((item: any) => item.id === product.id)
-    if (existingIndex >= 0) {
-      existingCart[existingIndex].quantity += quantity
-    } else {
-      existingCart.push({
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        imageUrl: product.imageUrl,
-        quantity,
-      })
-    }
-
-    localStorage.setItem(cartKey, JSON.stringify(existingCart))
+    const result = addToCart(`cart_${store.slug}`, product, quantity)
     refreshCartCount()
+    return result
   }
 
   const handleAddToCart = () => {
-    addItemToCart()
-    alert(`Added ${quantity} × ${product.name} to cart`)
+    const { added, inCart } = addItemToCart()
+    if (added === 0) alert(`Your cart already has all ${inCart} of ${product.name} that are in stock.`)
+    else if (added < quantity) alert(`Added ${added} × ${product.name}: only ${inCart} can be ordered, and they are now in your cart.`)
+    else alert(`Added ${added} × ${product.name} to cart`)
   }
 
   const handleBuyNow = () => {

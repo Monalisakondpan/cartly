@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import Pager, { splitPage } from './Pager'
+import Pager from './Pager'
+import { splitPage } from './pagination'
 
 describe('splitPage', () => {
   it('shows one page and uses the extra row only to detect a next page', () => {

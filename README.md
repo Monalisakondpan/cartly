@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 257 automated tests (154 Go + 66 web Vitest + 37 mobile Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 266 automated tests (154 Go + 75 web Vitest + 37 mobile Vitest).
 - **Security by design:** JWT with refresh-token rotation in httpOnly cookies, a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (66 web tests) · Vitest for the mobile app (37 tests)
+- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (75 web tests) · Vitest for the mobile app (37 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { cartCount as countCart } from './cartUtils'
 import { useParams, Link } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -34,7 +34,6 @@ const PRODUCTS_QUERY = gql`
 
 function Storefront() {
   const { slug } = useParams<{ slug: string }>()
-  const [cartCount, setCartCount] = useState(0)
   const customerToken = localStorage.getItem('customerToken')
   const ownerToken = localStorage.getItem('token')
   const isCustomerLoggedIn = !!customerToken
@@ -51,12 +50,8 @@ function Storefront() {
     skip: !store,
   })
 
-  useEffect(() => {
-    const cartKey = `cart_${slug}`
-    const stored = JSON.parse(localStorage.getItem(cartKey) || '[]')
-    const count = stored.reduce((sum: number, item: any) => sum + item.quantity, 0)
-    setCartCount(count)
-  }, [slug])
+
+  const cartCount = countCart(`cart_${slug}`)
 
   if (storeLoading) return <p style={{ textAlign: 'center', marginTop: '60px' }}>Loading store...</p>
   if (storeError || !store)
@@ -147,7 +142,7 @@ function Storefront() {
               gap: '20px',
             }}
           >
-            {products.map((product: any) => (
+            {products.map((product) => (
               <Link
                 key={product.id}
                 to={`/store/${slug}/product/${product.slug}`}

@@ -11,6 +11,8 @@ vi.mock('@apollo/client/react', () => ({
 
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import Checkout from './Checkout'
+import { fake, operationName } from './test/fakes'
+import type { DocumentNode } from 'graphql'
 
 const createOrder = vi.fn()
 const query = vi.fn()
@@ -32,11 +34,11 @@ describe('Checkout', () => {
     sessionStorage.clear()
     localStorage.setItem('customerToken', 'customer-token')
     localStorage.setItem('cart_demo', JSON.stringify([{ id: '5', name: 'Mug', price: 19.99, quantity: 3 }]))
-    vi.mocked(useMutation).mockImplementation(((doc: any) => {
-      const name = doc?.definitions?.[0]?.name?.value
+    vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => {
+      const name = operationName(doc)
       return [name === 'CreateOrder' ? createOrder : vi.fn(), { loading: false }]
-    }) as any)
-    vi.mocked(useApolloClient).mockReturnValue({ query } as any)
+    }))
+    vi.mocked(useApolloClient).mockReturnValue(fake({ query }))
     query.mockResolvedValue({ data: { storeBySlug: { id: '42' } } })
   })
 

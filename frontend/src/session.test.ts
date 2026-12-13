@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { OWNER_SESSION, CUSTOMER_SESSION, COOKIE_SESSION, refreshSession, logoutSession, startSession } from './session'
+import { OWNER_SESSION, CUSTOMER_SESSION, ADMIN_SESSION, COOKIE_SESSION, SESSION_ENDED_EVENT, refreshSession, logoutSession, startSession, sessionForToken } from './session'
 
 function jsonResponse(body: unknown) {
   return Promise.resolve({ json: () => Promise.resolve(body) } as Response)
@@ -103,5 +103,44 @@ describe('session', () => {
     await logoutSession(OWNER_SESSION)
     expect(localStorage.getItem('token')).toBeNull()
     expect(localStorage.getItem('refreshToken')).toBeNull()
+  })
+})
+
+// A JWT-shaped token whose payload carries the given claims (signature not checked client-side).
+function fakeJwt(claims: Record<string, unknown>) {
+  const b64 = (v: unknown) => btoa(JSON.stringify(v)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+  return `${b64({ alg: 'HS256' })}.${b64(claims)}.sig`
+}
+
+describe('sessionForToken', () => {
+  it('finds the session by the role in the token, even for an old token', () => {
+    expect(sessionForToken(fakeJwt({ role: 'owner', userId: '1' }))).toBe(OWNER_SESSION)
+    expect(sessionForToken(fakeJwt({ role: 'customer' }))).toBe(CUSTOMER_SESSION)
+    expect(sessionForToken(fakeJwt({ role: 'admin' }))).toBe(ADMIN_SESSION)
+  })
+
+  it('ignores tokens it cannot read or with an unknown role', () => {
+    expect(sessionForToken('null')).toBeNull()
+    expect(sessionForToken('a.b.c')).toBeNull()
+    expect(sessionForToken(fakeJwt({ role: 'superadmin' }))).toBeNull()
+  })
+})
+
+describe('session ended event', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(jsonResponse({ errors: [{ message: 'revoked' }] })))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is fired with the role when the server refuses a refresh', async () => {
+    startSession(OWNER_SESSION, 'old-access')
+    const seen: string[] = []
+    const listener = (e: Event) => seen.push((e as CustomEvent).detail)
+    window.addEventListener(SESSION_ENDED_EVENT, listener)
+    await refreshSession(OWNER_SESSION)
+    window.removeEventListener(SESSION_ENDED_EVENT, listener)
+    expect(seen).toEqual(['owner'])
+    expect(localStorage.getItem('token')).toBeNull()
   })
 })

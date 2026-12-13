@@ -10,6 +10,8 @@ vi.mock('@apollo/client/react', () => ({
 import { useQuery, useMutation } from '@apollo/client/react'
 import ProductManager from './ProductManager'
 import { priceError, stockError } from './cartUtils'
+import { fake, operationName } from './test/fakes'
+import type { DocumentNode } from 'graphql'
 
 const createProduct = vi.fn()
 
@@ -44,11 +46,11 @@ describe('product form validation', () => {
 describe('ProductManager', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(useQuery).mockReturnValue({ data: { products: [], categories: [] }, loading: false, refetch: vi.fn() } as any)
-    vi.mocked(useMutation).mockImplementation(((doc: any) => {
-      const name = doc?.definitions?.[0]?.name?.value
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { products: [], categories: [] }, loading: false, refetch: vi.fn() }))
+    vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => {
+      const name = operationName(doc)
       return [name === 'CreateProduct' ? createProduct : vi.fn(), { loading: false }]
-    }) as any)
+    }))
   })
 
   it('rejects an image over 5 MB before uploading it', async () => {

@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Order } from './apiTypes'
-import Pager, { PAGE_SIZE, splitPage } from './Pager'
+import Pager from './Pager'
+import { PAGE_SIZE, splitPage } from './pagination'
 
 const MY_ORDERS_QUERY = gql`
   query MyOrders($limit: Int, $offset: Int) {
@@ -30,7 +31,7 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
 `
 
 // Same moves the server allows: forward only, cancel before shipping.
-export const NEXT_STATUSES: Record<string, string[]> = {
+const NEXT_STATUSES: Record<string, string[]> = {
   pending: ['paid', 'cancelled'],
   paid: ['shipped', 'cancelled'],
   shipped: [],
@@ -69,7 +70,7 @@ function OrderList() {
       {orders.length === 0 && page === 0 ? (
         <p style={{ color: 'var(--color-muted)' }}>No orders yet.</p>
       ) : (
-        orders.map((order: any) => (
+        orders.map((order) => (
           <div
             key={order.id}
             style={{
@@ -100,7 +101,7 @@ function OrderList() {
               </select>
             </div>
 
-            {order.items.map((item: any, i: number) => (
+            {order.items.map((item, i) => (
               <div
                 key={i}
                 style={{

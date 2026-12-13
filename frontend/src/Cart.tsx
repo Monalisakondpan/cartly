@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
@@ -9,7 +9,7 @@ import type { CartItem } from './cartUtils'
 function Cart() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
-  const [items, setItems] = useState<CartItem[]>([])
+  const [items, setItems] = useState<CartItem[]>(() => readCart(`cart_${slug}`))
   const customerToken = localStorage.getItem('customerToken')
   const ownerToken = localStorage.getItem('token')
   const isCustomerLoggedIn = !!customerToken
@@ -17,9 +17,13 @@ function Cart() {
 
   const cartKey = `cart_${slug}`
 
-  useEffect(() => {
+  // Reload the saved cart when the store changes (React's "adjust state
+  // while rendering" pattern, instead of copying it in an effect).
+  const [loadedKey, setLoadedKey] = useState(cartKey)
+  if (loadedKey !== cartKey) {
+    setLoadedKey(cartKey)
     setItems(readCart(cartKey))
-  }, [cartKey])
+  }
 
   const updateCart = (newItems: CartItem[]) => {
     setItems(newItems)
