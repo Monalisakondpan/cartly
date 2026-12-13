@@ -39,6 +39,63 @@ export function normalizeQuantity(value: unknown): number {
   return Math.min(n, MAX_QUANTITY)
 }
 
+/** Number of items in a saved cart (0 if it is missing or damaged). */
+export function cartCount(key: string): number {
+  return readCart(key).reduce((sum, i) => sum + i.quantity, 0)
+}
+
+type CartProduct = { id: string; name: string; price: number; imageUrl?: string | null; stockQuantity: number }
+
+/**
+ * Adds a product to a saved cart without going over what is in stock (or the
+ * server's per-line limit), counting what is already in the cart.
+ * Returns how many were actually added and how many are now in the cart.
+ */
+export function addToCart(key: string, product: CartProduct, quantity: number): { added: number; inCart: number } {
+  const cart = readCart(key)
+  const limit = Math.max(0, Math.min(Math.floor(product.stockQuantity), MAX_QUANTITY))
+  const line = cart.find((i) => i.id === product.id)
+  const already = line?.quantity ?? 0
+  const added = Math.max(0, Math.min(normalizeQuantity(quantity), limit - already))
+  if (added > 0) {
+    if (line) line.quantity = already + added
+    else cart.push({ id: product.id, name: product.name, price: product.price, imageUrl: product.imageUrl, quantity: added })
+    localStorage.setItem(key, JSON.stringify(cart))
+  }
+  return { added, inCart: already + added }
+}
+
+/** Identifies a cart's contents: the same items and quantities give the same text. */
+export function cartFingerprint(items: CartItem[]): string {
+  return items
+    .map((i) => `${i.id}:${normalizeQuantity(i.quantity)}`)
+    .sort()
+    .join(',')
+}
+
+/**
+ * The idempotency key for ordering this exact cart. Retrying the same cart
+ * reuses the key, so a lost response can't create a second order; a changed
+ * cart gets a new key, so it can never be answered with an earlier order.
+ */
+export function orderKeyFor(cartKey: string, items: CartItem[]): string {
+  const storageKey = `idempotency_${cartKey}`
+  const fingerprint = cartFingerprint(items)
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null')
+    if (saved && saved.fingerprint === fingerprint && typeof saved.key === 'string') return saved.key
+  } catch {
+    // Damaged value: replaced below.
+  }
+  const key = crypto.randomUUID()
+  sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key }))
+  return key
+}
+
+export function clearOrderKey(cartKey: string) {
+  sessionStorage.removeItem(`idempotency_${cartKey}`)
+}
+
 export function toCents(amount: number): number {
   return Math.round(amount * 100)
 }
