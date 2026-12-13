@@ -77,6 +77,8 @@ jobs:
         # tsc --noEmit on the root tsconfig checks no files (it only has
         # project references), which let a broken build pass CI.
         run: npm run build
+      - name: Lint
+        run: npx eslint src --max-warnings 0
       - name: Run tests
         run: npm run test
 
