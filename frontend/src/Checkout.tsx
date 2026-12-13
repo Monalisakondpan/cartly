@@ -6,7 +6,7 @@ import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
-import { readCart, cartTotalCents, formatMoney, orderItems, toCents } from './cartUtils'
+import { readCart, cartTotalCents, formatMoney, orderItems, toCents, orderKeyFor, clearOrderKey } from './cartUtils'
 import type { CartItem } from './cartUtils'
 import { COOKIE_SESSION } from './session'
 
@@ -111,8 +111,7 @@ function Checkout() {
 
   const handlePlaceOrder = async () => {
     setErrorMsg('')
-    const idempotencyKey = sessionStorage.getItem(`idempotency_${cartKey}`) || crypto.randomUUID()
-    sessionStorage.setItem(`idempotency_${cartKey}`, idempotencyKey)
+    const idempotencyKey = orderKeyFor(cartKey, items)
     try {
       // The slug comes from the URL, so it is sent as a variable, never
       // pasted into the query text.
@@ -141,7 +140,7 @@ function Checkout() {
       })
       setOrderResult((result.data as any).createOrder)
       localStorage.removeItem(cartKey)
-      sessionStorage.removeItem(`idempotency_${cartKey}`)
+      clearOrderKey(cartKey)
     } catch (err: any) {
       setErrorMsg(err.message)
     }
@@ -158,7 +157,7 @@ function Checkout() {
         <div className="card">
           <h2>Order Placed!</h2>
           <p>Order #{orderResult.id}</p>
-          <p>Total: ${Number(orderResult.total).toFixed(2)}</p>
+          <p>Total: ${formatMoney(toCents(Number(orderResult.total)))}</p>
           <p>Status: {orderResult.status}</p>
           <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
             <Link to={`/store/${slug}`}>
