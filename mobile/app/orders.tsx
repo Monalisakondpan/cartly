@@ -3,7 +3,8 @@ import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { tokenStore } from '../tokenStore'
-import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native'
+import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
+import { canMoveTo, statusChoices } from '../orderStatus'
 
 const MY_ORDERS_QUERY = gql`
   query MyOrders {
@@ -29,8 +30,6 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
     }
   }
 `
-
-const STATUS_OPTIONS = ['pending', 'paid', 'shipped', 'cancelled']
 
 type OrderItem = { id: string; productId: string; quantity: number; priceAtPurchase: number }
 type Order = { id: string; status: string; total: number; items: OrderItem[] }
@@ -63,13 +62,25 @@ export default function OrdersScreen() {
     }, [token])
   )
 
-  const handleStatusChange = async (orderId: string, status: string) => {
+  const changeStatus = async (orderId: string, status: string) => {
     try {
       await updateStatus({ variables: { orderId, status } })
-      refetch()
-    } catch (err) {
-      console.error('Failed to update order status:', err)
+    } catch (err: any) {
+      Alert.alert('Could not change the status', err?.message ?? 'Please try again.')
     }
+    refetch()
+  }
+
+  const handleStatusChange = (order: Order, status: string) => {
+    if (!canMoveTo(order.status, status)) return
+    if (status === 'cancelled') {
+      Alert.alert(`Cancel order #${order.id}?`, 'Its items go back into stock. This cannot be undone.', [
+        { text: 'Keep order', style: 'cancel' },
+        { text: 'Cancel order', style: 'destructive', onPress: () => changeStatus(order.id, status) },
+      ])
+      return
+    }
+    changeStatus(order.id, status)
   }
 
   if (!tokenLoaded || loading) {
@@ -103,11 +114,15 @@ export default function OrdersScreen() {
             <Text style={styles.totalText}>Total: ${item.total}</Text>
 
             <View style={styles.statusRow}>
-              {STATUS_OPTIONS.map((status) => (
+              {statusChoices(item.status).map((status) => (
                 <TouchableOpacity
                   key={status}
                   style={[styles.statusButton, item.status === status && styles.statusButtonActive]}
-                  onPress={() => handleStatusChange(item.id, status)}
+                  onPress={() => handleStatusChange(item, status)}
+                  disabled={item.status === status}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: item.status === status, disabled: item.status === status }}
+                  accessibilityLabel={item.status === status ? `Status: ${status}` : `Mark order ${item.id} as ${status}`}
                 >
                   <Text
                     style={[styles.statusButtonText, item.status === status && styles.statusButtonTextActive]}
