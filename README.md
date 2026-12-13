@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 266 automated tests (154 Go + 75 web Vitest + 37 mobile Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 310 automated tests (173 Go + 96 web Vitest + 41 mobile Vitest).
 - **Security by design:** JWT with refresh-token rotation in httpOnly cookies, a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (154 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (75 web tests) · Vitest for the mobile app (37 tests)
+- **Testing:** Go testing (173 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (96 web tests) · Vitest for the mobile app (41 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 
 ## Deployment
@@ -66,16 +66,16 @@ backend/
 ## Key Features
 
 **Multi-role authentication**
-Three completely separate account types — Owner (sellers), Customer (buyers), and Admin (platform management) — each with their own table, JWT role claim, and permissions. Includes refresh tokens and a full forgot/reset-password flow (with email-enumeration protection) for all three roles.
+Three completely separate account types — Owner (sellers), Customer (buyers), and Admin (platform management) — each with their own table, JWT role claim, and permissions. Includes refresh tokens and a full forgot/reset-password flow (with email-enumeration protection) for all three roles. An **Account** page (web: click your name in the header; app: the Account button) lets a logged-in user change their password (wrong current passwords count toward the login lock, and every session ends afterwards) or **log out of all devices**.
 
 **Store & product management**
-Sellers create a store, manage categories, and run full CRUD on products — including image upload and AI-generated product descriptions (Groq).
+Sellers create a store, edit its name, address and description, add, rename and delete categories (deleting one keeps its products), and run full CRUD on products — including image upload and AI-generated product descriptions (Groq). All of this works on the website and in the mobile app.
 
 **Customer shopping flow**
-Browse stores → view product details → add to cart → checkout (with inline account creation/login) → place order. Orders are idempotent — accidental double-submission never creates duplicate orders. Stock is checked and updated atomically at order time. Customers see all their orders across stores on a **My Orders** page (store, date, items, status, total), paged 10 at a time.
+Browse stores → search a store's products or filter them by category → view product details → add to cart → checkout (with inline account creation/login and a delivery address) → place order. The address is saved on the order, so a later change can't rewrite where past orders went. Orders are idempotent — accidental double-submission never creates duplicate orders. Stock is checked and updated atomically at order time. Customers see all their orders across stores on a **My Orders** page (store, date, items, delivery address, status, total), paged 10 at a time, and can cancel an order while it is still pending.
 
 **Order handling**
-Sellers move orders forward only: pending → paid → shipped, and an order can be cancelled until it ships. Cancelling puts the items back into stock exactly once, even if two cancels race. Products that have been ordered are archived instead of deleted, so they disappear from the store but order history keeps them; their slug becomes free again.
+Sellers move orders forward only: pending → paid → shipped → delivered, and an order can be cancelled until it ships. Each order shows the delivery address and the buyer's email, so the seller can ship it. Cancelling puts the items back into stock exactly once, even if two cancels race. Products that have been ordered are archived instead of deleted, so they disappear from the store but order history keeps them; their slug becomes free again.
 
 **AI store-audit agent (human in the loop)**
 An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog and proposes fixes: restock low-stock items, write missing descriptions, correct invalid prices. The agent never changes data on its own:
@@ -87,7 +87,7 @@ An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog 
 5. **Tracing:** each run logs structured JSON (zerolog) with a run ID, attempts, latency, and counts of accepted, blocked and already-pending proposals. Each blocked proposal is logged with the reason.
 
 **Admin dashboard**
-Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store **closes** it in one transaction instead of erasing it: the store and its products disappear from Cartly, orders that haven't shipped are cancelled, and the seller's account is deleted, but every order is kept, so customers keep their history and the platform keeps its sales records. The database itself refuses to delete a store that has orders, and a seller whose store is open can't be deleted. Sellers can close their own store the same way, keep their account and open a new one; a closed store's web address becomes free again.
+Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store **closes** it in one transaction instead of erasing it: the store and its products disappear from Cartly, orders that haven't shipped are cancelled, and the seller's account is deleted, but every order is kept, so customers keep their history and the platform keeps its sales records. The database itself refuses to delete a store that has orders, and a seller whose store is open can't be deleted. Sellers can close their own store the same way, keep their account and open a new one; a closed store's web address becomes free again. Admins can also **suspend** a seller or customer instead of deleting anything: the account can't log in, its sessions end within 15 minutes, and a suspended seller's store is hidden and takes no orders until the admin reactivates it.
 
 ## Security
 - Parameterized SQL throughout — no string-concatenated queries
@@ -248,6 +248,7 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
 - **Mobile tests cover logic, not taps** — the mobile unit tests check sessions, storage, checkout keys, cart maths, validation and labels; screens are checked by hand in Expo Go, as there are no device (end-to-end) tests yet.
 - **No email verification** — accounts are active as soon as they are created.
+- **Logouts and suspensions take up to 15 minutes to reach other devices** — they revoke refresh tokens at once, but an access token already issued keeps working until it expires (15 minutes), because access tokens aren't checked against the database on every request.
 
 ## Why This Project
 Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
