@@ -138,13 +138,13 @@ export default function RegisterScreen() {
               style={[styles.toggleButton, accountType === 'seller' && styles.toggleButtonActive]}
               onPress={() => setAccountType('seller')}
             >
-              <Text style={[styles.toggleText, accountType === 'seller' && styles.toggleTextActive]}>I'm a Seller</Text>
+              <Text style={[styles.toggleText, accountType === 'seller' && styles.toggleTextActive]}>I’m a Seller</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.toggleButton, accountType === 'customer' && styles.toggleButtonActive]}
               onPress={() => setAccountType('customer')}
             >
-              <Text style={[styles.toggleText, accountType === 'customer' && styles.toggleTextActive]}>I'm a Customer</Text>
+              <Text style={[styles.toggleText, accountType === 'customer' && styles.toggleTextActive]}>I’m a Customer</Text>
             </TouchableOpacity>
           </View>
 

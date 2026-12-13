@@ -127,7 +127,7 @@ export default function LoginScreen() {
             <Text style={styles.linkText}>Forgot your password?</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/register')}>
-            <Text style={styles.linkText}>Don't have an account? Sign up</Text>
+            <Text style={styles.linkText}>Don’t have an account? Sign up</Text>
           </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>

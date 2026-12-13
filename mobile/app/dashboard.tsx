@@ -99,7 +99,7 @@ export default function DashboardScreen() {
       }
     }
     loadToken()
-  }, [])
+  }, [router])
 
   const { data: storeData, loading: storeLoading, error: storeError, refetch: refetchStore } = useQuery<{ myStore: Store | null }>(MY_STORE_QUERY, {
     skip: !token,
@@ -137,7 +137,7 @@ export default function DashboardScreen() {
         refetchProducts()
         refetchCategories()
       }
-    }, [store])
+    }, [store, refetchCategories, refetchProducts])
   )
 
   const handleLogout = async () => {

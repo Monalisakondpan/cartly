@@ -84,7 +84,7 @@ export default function AdminDashboardScreen() {
       setTokenLoaded(true)
       if (!stored) router.replace('/admin-login')
     })
-  }, [])
+  }, [router])
 
   const { data, loading, error, refetch } = useQuery<{
     platformStats: { totalStores: number; totalOwners: number; totalCustomers: number; totalOrders: number }

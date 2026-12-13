@@ -1,13 +1,8 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from 'react-native'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native'
 import { useRouter } from 'expo-router'
-import { FontAwesome } from '@expo/vector-icons'
 
 export default function LandingScreen() {
   const router = useRouter()
-
-  const handleSocialClick = (platform: string) => {
-    Alert.alert(platform, `${platform} page coming soon!`)
-  }
 
   return (
     <View style={styles.wrapper}>
@@ -51,7 +46,7 @@ export default function LandingScreen() {
 
         <Text style={styles.sectionTitle}>Why Cartly</Text>
         <Text style={styles.sectionSubtitle}>
-          Most commerce platforms make you choose between simplicity and control. Cartly doesn't.
+          Most commerce platforms make you choose between simplicity and control. Cartly doesn’t.
         </Text>
         <TouchableOpacity style={styles.featureCard} onPress={() => router.push('/register')}>
           <Text style={styles.featureIcon}>⚡</Text>
@@ -135,23 +130,6 @@ export default function LandingScreen() {
               </TouchableOpacity>
             </View>
 
-            <View style={styles.footerColumn}>
-              <Text style={styles.footerHeading}>Follow Us</Text>
-              <View style={styles.socialColumn}>
-                <TouchableOpacity onPress={() => handleSocialClick('Facebook')} style={styles.socialIcon}>
-                  <FontAwesome name="facebook-square" size={20} color="#4A4A4A" />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleSocialClick('Instagram')} style={styles.socialIcon}>
-                  <FontAwesome name="instagram" size={20} color="#4A4A4A" />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleSocialClick('X')} style={styles.socialIcon}>
-                  <FontAwesome name="twitter" size={20} color="#4A4A4A" />
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleSocialClick('YouTube')} style={styles.socialIcon}>
-                  <FontAwesome name="youtube-play" size={20} color="#4A4A4A" />
-                </TouchableOpacity>
-              </View>
-            </View>
           </View>
 
           <Text style={styles.copyright}>© 2026 Cartly. All rights reserved.</Text>
@@ -234,7 +212,5 @@ const styles = StyleSheet.create({
   footerColumn: { marginBottom: 16, width: '48%' },
   footerHeading: { color: '#111111', fontSize: 14, fontWeight: '700', marginBottom: 8 },
   footerLink: { color: '#4A4A4A', fontSize: 13, marginBottom: 6 },
-  socialColumn: { flexDirection: 'column', gap: 10 },
-  socialIcon: { marginBottom: 4 },
   copyright: { color: '#4A4A4A', fontSize: 11, textAlign: 'center', marginTop: 16 },
 })

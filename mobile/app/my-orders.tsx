@@ -115,7 +115,7 @@ export default function MyOrdersScreen() {
         data={orders}
         keyExtractor={(o) => o.id}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={<Text style={styles.emptyText}>You haven't placed any orders yet.</Text>}
+        ListEmptyComponent={<Text style={styles.emptyText}>You haven’t placed any orders yet.</Text>}
         renderItem={({ item }) => (
           <View style={styles.card} accessible accessibilityLabel={`Order ${item.id}`}>
             <View style={styles.row}>

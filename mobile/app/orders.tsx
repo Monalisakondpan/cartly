@@ -51,7 +51,7 @@ export default function OrdersScreen() {
       setTokenLoaded(true)
       if (!stored) router.replace('/login')
     })
-  }, [])
+  }, [router])
 
   const [offset, setOffset] = useState(0)
   const { data, loading, error, refetch } = useQuery<{ myOrders: Order[] }>(MY_ORDERS_QUERY, {
@@ -67,7 +67,7 @@ export default function OrdersScreen() {
   useFocusEffect(
     useCallback(() => {
       if (token) refetch()
-    }, [token])
+    }, [token, refetch])
   )
 
   const changeStatus = async (orderId: string, status: string) => {

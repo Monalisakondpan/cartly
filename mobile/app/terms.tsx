@@ -42,7 +42,7 @@ export default function TermsScreen() {
 
           <Text style={styles.sectionTitle}>6. Limitation of Liability</Text>
           <Text style={styles.paragraph}>
-            Cartly is provided "as is" without warranties of any kind. We are not liable for any indirect,
+            Cartly is provided “as is” without warranties of any kind. We are not liable for any indirect,
             incidental, or consequential damages arising from your use of the platform.
           </Text>
         </View>
