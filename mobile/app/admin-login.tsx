@@ -83,6 +83,12 @@ export default function AdminLoginScreen() {
           </TouchableOpacity>
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          <TouchableOpacity
+            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: 'admin' } })}
+            accessibilityRole="link"
+          >
+            <Text style={styles.errorText}>Forgot your password?</Text>
+          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

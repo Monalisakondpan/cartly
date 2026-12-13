@@ -1,7 +1,9 @@
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { FlatList, StyleSheet, Text, View, ActivityIndicator, TouchableOpacity } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { useCallback, useState } from 'react'
+import { tokenStore } from '../../tokenStore'
 
 const STORES_QUERY = gql`
   query Stores {
@@ -28,6 +30,12 @@ type StoresData = {
 export default function ExploreStoresScreen() {
   const router = useRouter()
   const { data, loading, error } = useQuery<StoresData>(STORES_QUERY)
+  const [isCustomer, setIsCustomer] = useState(false)
+  useFocusEffect(
+    useCallback(() => {
+      tokenStore.get('customerToken').then((t) => setIsCustomer(!!t))
+    }, []),
+  )
 
   if (loading) {
     return (
@@ -52,9 +60,15 @@ export default function ExploreStoresScreen() {
           <Text style={styles.headerTitle}>Explore Stores</Text>
           <Text style={styles.headerSubtitle}>Browse stores built on Cartly</Text>
         </View>
-        <TouchableOpacity style={styles.loginButton} onPress={() => router.push('/login')}>
-          <Text style={styles.loginButtonText}>Login</Text>
-        </TouchableOpacity>
+        {isCustomer ? (
+          <TouchableOpacity style={styles.loginButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+            <Text style={styles.loginButtonText}>My Orders</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.loginButton} onPress={() => router.push('/login')} accessibilityRole="button">
+            <Text style={styles.loginButtonText}>Login</Text>
+          </TouchableOpacity>
+        )}
       </View>
       <FlatList
         style={styles.list}

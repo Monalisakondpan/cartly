@@ -19,6 +19,7 @@ import { imageUri } from '../config'
 import { errorMessage } from '../errors'
 import { nameError, slugError, slugify } from '../validation'
 import { ErrorNotice } from '../components/error-notice'
+import { CreateStoreForm } from '../components/create-store-form'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -193,21 +194,18 @@ export default function DashboardScreen() {
 
   if (storeError) return <ErrorNotice error={storeError} onRetry={() => refetchStore()} />
 
-  if (!store) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.errorText}>You don't have a store yet.</Text>
-      </View>
-    )
-  }
+  if (!store) return <CreateStoreForm token={token} onCreated={() => refetchStore()} />
 
   return (
     <View style={styles.wrapper}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Dashboard</Text>
         <View style={styles.headerButtons}>
-          <TouchableOpacity onPress={() => router.push('/orders' as any)}>
+          <TouchableOpacity onPress={() => router.push('/orders' as any)} accessibilityRole="button">
             <Text style={styles.ordersText}>Orders</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => router.push('/store-audit' as any)} accessibilityRole="button">
+            <Text style={styles.ordersText}>AI Audit</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>
             <Text style={styles.logoutText}>Logout</Text>

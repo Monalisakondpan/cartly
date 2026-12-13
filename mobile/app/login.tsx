@@ -120,6 +120,12 @@ export default function LoginScreen() {
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
 
+          <TouchableOpacity
+            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: accountType === 'seller' ? 'owner' : 'customer' } })}
+            accessibilityRole="link"
+          >
+            <Text style={styles.linkText}>Forgot your password?</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/register')}>
             <Text style={styles.linkText}>Don't have an account? Sign up</Text>
           </TouchableOpacity>

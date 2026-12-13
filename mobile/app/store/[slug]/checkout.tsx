@@ -160,6 +160,9 @@ export default function CheckoutScreen() {
         <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}` as any)}>
           <Text style={styles.backButtonText}>Back to Store</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+          <Text style={styles.backButtonText}>View My Orders</Text>
+        </TouchableOpacity>
       </View>
     )
   }
