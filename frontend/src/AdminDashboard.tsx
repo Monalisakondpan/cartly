@@ -98,7 +98,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
   const handleDeleteStore = async (storeId: string, storeName: string) => {
     const confirmed = window.confirm(
-      `Delete "${storeName}"? This permanently removes all its products, categories, and orders. This cannot be undone.`
+      `Delete "${storeName}"? This permanently removes the store with all its products, categories and orders, and the seller's account. This cannot be undone.`
     )
     if (!confirmed) return
 
@@ -107,8 +107,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
       await adminDeleteStore({ variables: { storeId } })
       refetch()
     } catch (err) {
-      console.error('Failed to delete store:', err)
-      alert('Failed to delete store.')
+      alert(`Could not delete the store: ${err instanceof Error ? err.message : 'please try again.'}`)
     } finally {
       setDeletingId(null)
     }
