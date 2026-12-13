@@ -28,6 +28,30 @@ export function startSession(set: TokenSet, accessToken: string) {
 }
 export const TOKEN_SETS: TokenSet[] = [OWNER_SESSION, CUSTOMER_SESSION, ADMIN_SESSION]
 
+/** Fired on window when a session ends (logout, or the server refused a refresh). detail: the role. */
+export const SESSION_ENDED_EVENT = 'cartly:session-ended'
+
+/** The role a token was issued for, read from its payload. Not verified here: the server does that. */
+export function roleOfToken(token: string): TokenSet['role'] | null {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const role = JSON.parse(atob(part)).role
+    return role === 'owner' || role === 'customer' || role === 'admin' ? role : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The session a token belongs to, found by its role rather than by comparing
+ * it with the stored token: after a refresh, a page may still hold the old
+ * token, and it must still be sent with the current one.
+ */
+export function sessionForToken(token: string): TokenSet | null {
+  const role = roleOfToken(token)
+  return TOKEN_SETS.find((s) => s.role === role) ?? null
+}
+
 async function graphql(query: string, variables: Record<string, unknown>) {
   const res = await fetch(`${API_URL}/query`, {
     method: 'POST',
@@ -90,6 +114,7 @@ export function refreshSession(set: TokenSet): Promise<string | null> {
 export function clearSession(set: TokenSet) {
   localStorage.removeItem(set.tokenKey)
   localStorage.removeItem(set.refreshKey)
+  window.dispatchEvent(new CustomEvent(SESSION_ENDED_EVENT, { detail: set.role }))
 }
 
 /**

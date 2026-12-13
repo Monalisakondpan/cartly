@@ -1,10 +1,10 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { client } from './main'
 import LandingPage from './LandingPage'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
-import { ADMIN_SESSION, OWNER_SESSION, logoutSession } from './session'
+import { ADMIN_SESSION, OWNER_SESSION, SESSION_ENDED_EVENT, logoutSession } from './session'
 
 // Each page is its own file, downloaded the first time it is opened, so the
 // landing page loads without the code for the dashboards, admin and checkout.
@@ -35,6 +35,25 @@ function PageLoading() {
 function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('token'))
   const [adminToken, setAdminToken] = useState<string | null>(localStorage.getItem('adminToken'))
+
+  // When a session ends (the server refused to refresh it, or another tab
+  // logged out), drop it here too, so the dashboard sends you to login
+  // instead of staying on screen with every action failing.
+  useEffect(() => {
+    const sync = () => {
+      setToken(localStorage.getItem('token'))
+      setAdminToken(localStorage.getItem('adminToken'))
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === 'token' || e.key === 'adminToken') sync()
+    }
+    window.addEventListener(SESSION_ENDED_EVENT, sync)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(SESSION_ENDED_EVENT, sync)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
 
   const handleLoginSuccess = (newToken: string) => {
     localStorage.setItem('token', newToken)
