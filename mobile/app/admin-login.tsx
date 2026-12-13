@@ -12,8 +12,8 @@ import {
 } from 'react-native'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { saveSession } from '../session'
 
 const LOGIN_ADMIN_MUTATION = gql`
   mutation LoginAdmin($email: String!, $password: String!) {
@@ -38,8 +38,7 @@ export default function AdminLoginScreen() {
     try {
       const result = await loginAdmin({ variables: { email, password } })
       const data: any = result.data
-      await AsyncStorage.setItem('adminToken', data.loginAdmin.token)
-      await AsyncStorage.setItem('adminRefreshToken', data.loginAdmin.refreshToken)
+      await saveSession('admin', data.loginAdmin.token, data.loginAdmin.refreshToken)
       router.replace('/admin-dashboard')
     } catch (err: any) {
       setErrorMsg(err.message)

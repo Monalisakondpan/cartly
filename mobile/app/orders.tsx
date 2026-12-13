@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter, useFocusEffect } from 'expo-router'
+import { tokenStore } from '../tokenStore'
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, TouchableOpacity } from 'react-native'
 
 const MY_ORDERS_QUERY = gql`
@@ -41,7 +41,7 @@ export default function OrdersScreen() {
   const [tokenLoaded, setTokenLoaded] = useState(false)
 
   useEffect(() => {
-    AsyncStorage.getItem('token').then((stored) => {
+    tokenStore.get('token').then((stored) => {
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) router.replace('/login')

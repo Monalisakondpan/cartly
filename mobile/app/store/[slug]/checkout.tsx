@@ -16,6 +16,8 @@ import {
   Image,
 } from 'react-native'
 import { GRAPHQL_URL } from '../../../config'
+import { saveSession } from '../../../session'
+import { tokenStore } from '../../../tokenStore'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -71,7 +73,7 @@ export default function CheckoutScreen() {
     const load = async () => {
       const stored = await AsyncStorage.getItem(cartKey)
       setItems(stored ? JSON.parse(stored) : [])
-      const token = await AsyncStorage.getItem('customerToken')
+      const token = await tokenStore.get('customerToken')
       setCustomerToken(token)
     }
     load()
@@ -89,14 +91,12 @@ export default function CheckoutScreen() {
       if (mode === 'register') {
         const result = await registerCustomer({ variables: { email, password, fullName } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.registerCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.registerCustomer.refreshToken)
+        await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
         setCustomerToken(data.registerCustomer.token)
       } else {
         const result = await loginCustomer({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.loginCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.loginCustomer.refreshToken)
+        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
         setCustomerToken(data.loginCustomer.token)
       }
     } catch (err: any) {

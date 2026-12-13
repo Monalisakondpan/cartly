@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
 import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity, Alert } from 'react-native'
 import { logoutSession } from '../session'
+import { tokenStore } from '../tokenStore'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData {
@@ -74,7 +74,7 @@ export default function AdminDashboardScreen() {
   const [activeView, setActiveView] = useState<ActiveView>('stores')
 
   useEffect(() => {
-    AsyncStorage.getItem('adminToken').then((stored) => {
+    tokenStore.get('adminToken').then((stored) => {
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) router.replace('/admin-login')
@@ -97,7 +97,7 @@ export default function AdminDashboardScreen() {
   })
 
   const handleLogout = async () => {
-    await logoutSession('adminToken', 'adminRefreshToken')
+    await logoutSession('admin')
     router.replace('/')
   }
 

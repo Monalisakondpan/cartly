@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter, useFocusEffect } from 'expo-router'
 import {
   View,
@@ -14,6 +13,7 @@ import {
   ScrollView,
 } from 'react-native'
 import { logoutSession } from '../session'
+import { tokenStore } from '../tokenStore'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -85,7 +85,7 @@ export default function DashboardScreen() {
 
   useEffect(() => {
     const loadToken = async () => {
-      const stored = await AsyncStorage.getItem('token')
+      const stored = await tokenStore.get('token')
       setToken(stored)
       setTokenLoaded(true)
       if (!stored) {
@@ -135,7 +135,7 @@ export default function DashboardScreen() {
   )
 
   const handleLogout = async () => {
-    await logoutSession('token', 'refreshToken')
+    await logoutSession('owner')
     router.replace('/')
   }
 

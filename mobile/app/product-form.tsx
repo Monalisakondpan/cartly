@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as ImagePicker from 'expo-image-picker'
 import {
   View,
@@ -18,6 +17,8 @@ import {
   Alert,
 } from 'react-native'
 import { UPLOAD_URL } from '../config'
+import { getValidToken } from '../session'
+import { tokenStore } from '../tokenStore'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -94,7 +95,7 @@ export default function ProductFormScreen() {
   const [errorMsg, setErrorMsg] = useState('')
 
   useEffect(() => {
-    AsyncStorage.getItem('token').then(setToken)
+    tokenStore.get('token').then(setToken)
   }, [])
 
   const { data: storeData } = useQuery<{ myStore: { id: string } }>(MY_STORE_QUERY, {
@@ -139,7 +140,7 @@ export default function ProductFormScreen() {
 
       // The backend only accepts uploads from a logged-in store owner. Content-Type
       // is left unset so fetch adds the multipart boundary itself.
-      const token = await AsyncStorage.getItem('token')
+      const token = await getValidToken('owner')
       const response = await fetch(UPLOAD_URL, {
         method: 'POST',
         body: formData,

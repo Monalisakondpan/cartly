@@ -12,8 +12,8 @@ import {
 } from 'react-native'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { saveSession } from '../session'
 
 const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
@@ -50,14 +50,12 @@ export default function LoginScreen() {
       if (accountType === 'seller') {
         const result = await login({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('token', data.login.token)
-        await AsyncStorage.setItem('refreshToken', data.login.refreshToken)
+        await saveSession('owner', data.login.token, data.login.refreshToken)
         router.replace('/dashboard')
       } else {
         const result = await loginCustomer({ variables: { email, password } })
         const data: any = result.data
-        await AsyncStorage.setItem('customerToken', data.loginCustomer.token)
-        await AsyncStorage.setItem('customerRefreshToken', data.loginCustomer.refreshToken)
+        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
         router.replace('/explore' as any)
       }
     } catch (err: any) {

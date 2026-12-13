@@ -12,8 +12,8 @@ import {
 } from 'react-native'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useRouter } from 'expo-router'
+import { saveSession } from '../session'
 
 const REGISTER_MUTATION = gql`
   mutation Register(
@@ -99,8 +99,7 @@ export default function RegisterScreen() {
       })
       const loginResult = await login({ variables: { email, password } })
       const data: any = loginResult.data
-      await AsyncStorage.setItem('token', data.login.token)
-      await AsyncStorage.setItem('refreshToken', data.login.refreshToken)
+      await saveSession('owner', data.login.token, data.login.refreshToken)
       router.replace('/dashboard')
     } catch (err: any) {
       setErrorMsg(err.message)
@@ -118,8 +117,7 @@ export default function RegisterScreen() {
     try {
       const result = await registerCustomer({ variables: { email, password, fullName } })
       const data: any = result.data
-      await AsyncStorage.setItem('customerToken', data.registerCustomer.token)
-      await AsyncStorage.setItem('customerRefreshToken', data.registerCustomer.refreshToken)
+      await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
       router.replace('/explore' as any)
     } catch (err: any) {
       setErrorMsg(err.message)
