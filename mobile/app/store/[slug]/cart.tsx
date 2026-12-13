@@ -3,14 +3,8 @@ import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Image } from 'react-native'
 import { imageUri } from '../../../config'
+import { type CartItem, cartTotalCents, formatMoney, maxQuantity, normalizeQuantity, parseCart } from '../../../cart'
 
-type CartItem = {
-  id: string
-  name: string
-  price: number
-  imageUrl: string | null
-  quantity: number
-}
 
 export default function CartScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -21,7 +15,7 @@ export default function CartScreen() {
 
   const loadCart = useCallback(async () => {
     const stored = await AsyncStorage.getItem(cartKey)
-    setItems(stored ? JSON.parse(stored) : [])
+    setItems(parseCart(stored))
   }, [cartKey])
 
   useFocusEffect(
@@ -35,8 +29,10 @@ export default function CartScreen() {
     await AsyncStorage.setItem(cartKey, JSON.stringify(newItems))
   }
 
-  const handleQuantityChange = (id: string, quantity: number) => {
-    const newItems = items.map((item) => (item.id === id ? { ...item, quantity } : item))
+  const handleQuantityChange = (id: string, text: string) => {
+    const newItems = items.map((item) =>
+      item.id === id ? { ...item, quantity: normalizeQuantity(text, maxQuantity(item)) } : item,
+    )
     updateCart(newItems)
   }
 
@@ -45,7 +41,7 @@ export default function CartScreen() {
     updateCart(newItems)
   }
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const totalCents = cartTotalCents(items)
 
   return (
     <View style={styles.wrapper}>
@@ -70,13 +66,15 @@ export default function CartScreen() {
                   )}
                   <View style={styles.itemInfo}>
                     <Text style={styles.itemName}>{item.name}</Text>
-                    <Text style={styles.itemPrice}>${item.price} each</Text>
+                    <Text style={styles.itemPrice}>{formatMoney(Math.round(item.price * 100))} each</Text>
                   </View>
                   <TextInput
                     style={styles.quantityInput}
                     keyboardType="number-pad"
                     value={String(item.quantity)}
-                    onChangeText={(text) => handleQuantityChange(item.id, Number(text) || 1)}
+                    onChangeText={(text) => handleQuantityChange(item.id, text)}
+                    maxLength={4}
+                    accessibilityLabel={`Quantity of ${item.name}`}
                   />
                   <TouchableOpacity onPress={() => handleRemove(item.id)}>
                     <Text style={styles.removeText}>Remove</Text>
@@ -86,7 +84,7 @@ export default function CartScreen() {
             />
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalValue}>${total.toFixed(2)}</Text>
+              <Text style={styles.totalValue}>{formatMoney(totalCents)}</Text>
             </View>
             <TouchableOpacity
               style={styles.checkoutButton}

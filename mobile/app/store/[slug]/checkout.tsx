@@ -19,6 +19,7 @@ import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 import { imageUri } from '../../../config'
+import { type CartItem, cartTotalCents, formatMoney, parseCart } from '../../../cart'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -58,7 +59,6 @@ const CREATE_ORDER_MUTATION = gql`
   }
 `
 
-type CartItem = { id: string; name: string; price: number; quantity: number; imageUrl?: string | null }
 
 export default function CheckoutScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -79,7 +79,7 @@ export default function CheckoutScreen() {
   useEffect(() => {
     const load = async () => {
       const stored = await AsyncStorage.getItem(cartKey)
-      setItems(stored ? JSON.parse(stored) : [])
+      setItems(parseCart(stored))
       const token = await tokenStore.get('customerToken')
       setCustomerToken(token)
     }
@@ -91,7 +91,7 @@ export default function CheckoutScreen() {
   const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
 
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0)
+  const totalCents = cartTotalCents(items)
 
   const handleAuth = async () => {
     setErrorMsg('')
@@ -181,12 +181,12 @@ export default function CheckoutScreen() {
                   <View style={styles.summaryImagePlaceholder} />
                 )}
                 <Text style={styles.summaryItemText}>{item.name} x {item.quantity}</Text>
-                <Text style={styles.summaryItemPrice}>${(item.price * item.quantity).toFixed(2)}</Text>
+                <Text style={styles.summaryItemPrice}>{formatMoney(cartTotalCents([item]))}</Text>
               </View>
             ))}
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total</Text>
-              <Text style={styles.totalValue}>${total.toFixed(2)}</Text>
+              <Text style={styles.totalValue}>{formatMoney(totalCents)}</Text>
             </View>
           </View>
 
