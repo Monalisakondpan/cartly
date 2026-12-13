@@ -1,21 +1,28 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 vi.mock('@apollo/client/react', () => ({ useMutation: vi.fn() }))
 import { useMutation } from '@apollo/client/react'
 import Account from './Account'
-import { fake } from './test/fakes'
+import { fake, operationName } from './test/fakes'
+import type { DocumentNode } from 'graphql'
 
 const logoutAll = vi.fn()
+const changePassword = vi.fn()
+
+function LoginStub() {
+  const notice = (useLocation().state as { notice?: string } | null)?.notice
+  return <p>Login page {notice}</p>
+}
 
 function renderAccount(role: string) {
   return render(
     <MemoryRouter initialEntries={[`/account/${role}`]}>
       <Routes>
         <Route path="/account/:role" element={<Account />} />
-        <Route path="/login" element={<p>Login page</p>} />
+        <Route path="/login" element={<LoginStub />} />
         <Route path="/admin/login" element={<p>Admin login page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -26,7 +33,10 @@ describe('Account', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
-    vi.mocked(useMutation).mockReturnValue(fake([logoutAll, { loading: false }]))
+    vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => [
+      operationName(doc) === 'ChangePassword' ? changePassword : logoutAll,
+      { loading: false },
+    ]))
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
 
@@ -65,5 +75,47 @@ describe('Account', () => {
     renderAccount('seller')
     await userEvent.click(screen.getByText('Log out of all devices'))
     expect(logoutAll).not.toHaveBeenCalled()
+  })
+
+  async function fillPasswords(current: string, next: string, confirm = next) {
+    if (current) await userEvent.type(screen.getByLabelText('Current password'), current)
+    await userEvent.type(screen.getByLabelText('New password'), next)
+    await userEvent.type(screen.getByLabelText('Confirm new password'), confirm)
+    await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+  }
+
+  it('changes the password, then sends the user to log in again', async () => {
+    localStorage.setItem('token', 'seller-token')
+    changePassword.mockResolvedValue({ data: { changePassword: true } })
+    renderAccount('seller')
+    await fillPasswords('Old#Pass2026', 'New#Pass2026')
+
+    expect(await screen.findByText(/Login page Password changed/)).toBeInTheDocument()
+    const call = changePassword.mock.calls[0][0]
+    expect(call.variables).toEqual({ currentPassword: 'Old#Pass2026', newPassword: 'New#Pass2026' })
+    expect(call.context.headers.authorization).toBe('Bearer seller-token')
+    expect(localStorage.getItem('token')).toBeNull()
+  })
+
+  it('checks the new password before sending it', async () => {
+    localStorage.setItem('token', 'seller-token')
+    renderAccount('seller')
+    await fillPasswords('', 'New#Pass2026')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter your current password.')
+    await userEvent.type(screen.getByLabelText('Current password'), 'Old#Pass2026')
+    await userEvent.clear(screen.getByLabelText('Confirm new password'))
+    await userEvent.type(screen.getByLabelText('Confirm new password'), 'Other#Pass2026')
+    await userEvent.click(screen.getByRole('button', { name: 'Change password' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('do not match')
+    expect(changePassword).not.toHaveBeenCalled()
+  })
+
+  it('shows the server reason and stays logged in when the current password is wrong', async () => {
+    localStorage.setItem('customerToken', 'cust-token')
+    changePassword.mockRejectedValue(new Error('current password is incorrect'))
+    renderAccount('customer')
+    await fillPasswords('Wrong#Pass1', 'New#Pass2026')
+    expect(await screen.findByRole('alert')).toHaveTextContent('current password is incorrect')
+    expect(localStorage.getItem('customerToken')).toBe('cust-token')
   })
 })

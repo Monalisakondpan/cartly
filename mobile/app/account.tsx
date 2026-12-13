@@ -1,14 +1,21 @@
 import { useState } from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native'
+import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { clearSession, getValidToken, type Role } from '../session'
 import { errorMessage } from '../errors'
+import { changePasswordError } from '../validation'
 
 const LOGOUT_ALL_MUTATION = gql`
   mutation LogoutAllDevices {
     logoutAllDevices
+  }
+`
+
+const CHANGE_PASSWORD_MUTATION = gql`
+  mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
+    changePassword(currentPassword: $currentPassword, newPassword: $newPassword)
   }
 `
 
@@ -22,6 +29,11 @@ export default function AccountScreen() {
   const role = ROLES.find((r) => r === params.role) ?? 'customer'
   const [logoutAll, { loading: endingAll }] = useMutation<{ logoutAllDevices: boolean }>(LOGOUT_ALL_MUTATION)
   const [error, setError] = useState('')
+  const [changePassword, { loading: changing }] = useMutation<{ changePassword: boolean }>(CHANGE_PASSWORD_MUTATION)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [passwordMsg, setPasswordMsg] = useState('')
 
   const authContext = async () => {
     const token = await getValidToken(role)
@@ -37,6 +49,24 @@ export default function AccountScreen() {
       router.replace(LOGIN_SCREEN[role] as any)
     } catch (err) {
       setError(errorMessage(err))
+    }
+  }
+
+  const submitPasswordChange = async () => {
+    const problem = changePasswordError(current, next, confirm)
+    if (problem) {
+      setPasswordMsg(problem)
+      return
+    }
+    setPasswordMsg('')
+    try {
+      await changePassword({ variables: { currentPassword: current, newPassword: next }, context: await authContext() })
+      // Every session ended on the server, this one too.
+      await clearSession(role)
+      Alert.alert('Password changed', 'Log in with your new password.')
+      router.replace(LOGIN_SCREEN[role] as any)
+    } catch (err) {
+      setPasswordMsg(errorMessage(err))
     }
   }
 
@@ -60,6 +90,39 @@ export default function AccountScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Change password</Text>
+          {[
+            { label: 'Current password', value: current, set: setCurrent },
+            { label: 'New password', value: next, set: setNext },
+            { label: 'Confirm new password', value: confirm, set: setConfirm },
+          ].map((f) => (
+            <TextInput
+              key={f.label}
+              style={styles.input}
+              placeholder={f.label}
+              accessibilityLabel={f.label}
+              placeholderTextColor="#9a9a9a"
+              value={f.value}
+              onChangeText={f.set}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+          ))}
+          <Text style={styles.muted}>
+            At least 8 characters with an uppercase and a lowercase letter, a number and a special character. You will be
+            logged out everywhere and log in again with the new password.
+          </Text>
+          <TouchableOpacity style={styles.primaryButton} onPress={submitPasswordChange} disabled={changing} accessibilityRole="button">
+            {changing ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Change password</Text>}
+          </TouchableOpacity>
+          {passwordMsg ? (
+            <Text style={[styles.errorText, { marginTop: 10 }]} accessibilityRole="alert">
+              {passwordMsg}
+            </Text>
+          ) : null}
+        </View>
+
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Sessions</Text>
           <Text style={styles.muted}>
@@ -107,5 +170,4 @@ const styles = StyleSheet.create({
   secondaryButton: { borderWidth: 1, borderColor: '#FF6600', borderRadius: 8, padding: 14, alignItems: 'center' },
   secondaryButtonText: { color: '#FF6600', fontWeight: '700' },
   errorText: { color: '#DC2626', textAlign: 'center' },
-  successText: { color: '#15803D', textAlign: 'center' },
 })

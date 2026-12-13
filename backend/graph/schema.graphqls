@@ -292,6 +292,12 @@ extend type Mutation {
   logout(refreshToken: String, role: String): Boolean!
   "Ends every session of the logged-in account, on all devices."
   logoutAllDevices: Boolean!
+  """
+  Changes the logged-in account's password. The current password is required,
+  wrong guesses count toward the login lock, and every session ends, so the
+  user logs in again with the new password everywhere.
+  """
+  changePassword(currentPassword: String!, newPassword: String!): Boolean!
 }
 
 extend type Query {

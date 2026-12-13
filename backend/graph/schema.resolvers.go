@@ -765,6 +765,11 @@ func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// ChangePassword is the resolver for the changePassword field.
+func (r *mutationResolver) ChangePassword(ctx context.Context, currentPassword string, newPassword string) (bool, error) {
+	return r.changePassword(ctx, currentPassword, newPassword)
+}
+
 // RequestPasswordReset is the resolver for the requestPasswordReset field.
 func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddress string, role string) (bool, error) {
 	var subjectID string

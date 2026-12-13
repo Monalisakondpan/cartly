@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { addressError, addressLines, cleanAddress, emptyAddress } from './shipping'
+import { addressError, addressLines, cleanAddress, emptyAddress } from '../shipping'
 
 const valid = {
   fullName: ' Asha Rao ',
