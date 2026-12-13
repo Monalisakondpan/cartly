@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import Pager, { PAGE_SIZE, splitPage } from './Pager'
+import Pager from './Pager'
+import { PAGE_SIZE, splitPage } from './pagination'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import type { Store } from './apiTypes'

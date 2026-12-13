@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useApolloClient, useMutation } from '@apollo/client/react'
@@ -9,6 +9,7 @@ import { CUSTOMER_SESSION, logoutSession } from './session'
 import { readCart, cartTotalCents, formatMoney, orderItems, toCents, orderKeyFor, clearOrderKey } from './cartUtils'
 import type { CartItem } from './cartUtils'
 import { COOKIE_SESSION } from './session'
+import type { AuthResult } from './apiTypes'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -52,13 +53,15 @@ const STORE_ID_QUERY = gql`
   }
 `
 
+type PlacedOrder = { id: string; status: string; total: number }
+
 function Checkout() {
   const { slug } = useParams<{ slug: string }>()
   const navigate = useNavigate()
   const ownerToken = localStorage.getItem('token')
   const isOwnerLoggedIn = !!ownerToken
 
-  const [items, setItems] = useState<CartItem[]>([])
+  const [items, setItems] = useState<CartItem[]>(() => readCart(`cart_${slug}`))
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -67,18 +70,22 @@ function Checkout() {
   const [customerToken, setCustomerToken] = useState<string | null>(
     localStorage.getItem('customerToken')
   )
-  const [orderResult, setOrderResult] = useState<any>(null)
+  const [orderResult, setOrderResult] = useState<PlacedOrder | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
 
   const cartKey = `cart_${slug}`
 
-  useEffect(() => {
+  // Reload the saved cart when the store changes (React's "adjust state
+  // while rendering" pattern, instead of copying it in an effect).
+  const [loadedKey, setLoadedKey] = useState(cartKey)
+  if (loadedKey !== cartKey) {
+    setLoadedKey(cartKey)
     setItems(readCart(cartKey))
-  }, [cartKey])
+  }
 
-  const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
-  const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
-  const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const [registerCustomer, { loading: registering }] = useMutation<{ registerCustomer: AuthResult }>(REGISTER_CUSTOMER_MUTATION)
+  const [loginCustomer, { loading: loggingIn }] = useMutation<{ loginCustomer: AuthResult }>(LOGIN_CUSTOMER_MUTATION)
+  const [createOrder, { loading: ordering }] = useMutation<{ createOrder: PlacedOrder }>(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
 
   const totalCents = cartTotalCents(items)
@@ -91,7 +98,8 @@ function Checkout() {
         const result = await registerCustomer({
           variables: { email, password, fullName },
         })
-        const token = (result.data as any).registerCustomer.token
+        const token = result.data?.registerCustomer.token
+        if (!token) return
         localStorage.setItem('customerToken', token)
         localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
         setCustomerToken(token)
@@ -99,13 +107,14 @@ function Checkout() {
         const result = await loginCustomer({
           variables: { email, password },
         })
-        const token = (result.data as any).loginCustomer.token
+        const token = result.data?.loginCustomer.token
+        if (!token) return
         localStorage.setItem('customerToken', token)
         localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
         setCustomerToken(token)
       }
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Something went wrong, please try again.')
     }
   }
 
@@ -138,11 +147,11 @@ function Checkout() {
           },
         },
       })
-      setOrderResult((result.data as any).createOrder)
+      setOrderResult(result.data?.createOrder ?? null)
       localStorage.removeItem(cartKey)
       clearOrderKey(cartKey)
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Something went wrong, please try again.')
     }
   }
 

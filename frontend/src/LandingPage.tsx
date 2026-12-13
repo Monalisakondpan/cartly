@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom'
 import Footer from './Footer'
 
 function useScrollReveal() {
-  const ref = useRef<HTMLDivElement>(null)
+  // A callback ref keeps the element in state, so the effect runs once it exists.
+  const [el, setEl] = useState<HTMLDivElement | null>(null)
   const [visible, setVisible] = useState(false)
 
   useEffect(() => {
-    const el = ref.current
     if (!el) return
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -20,17 +20,17 @@ function useScrollReveal() {
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [el])
 
-  return { ref, visible }
+  return [setEl, visible] as const
 }
 
 function LandingPage() {
   const [openMenu, setOpenMenu] = useState<'why' | 'products' | 'pricing' | null>(null)
   const navRef = useRef<HTMLDivElement>(null)
 
-  const whyReveal = useScrollReveal()
-  const productsReveal = useScrollReveal()
+  const [whyTarget, whyVisible] = useScrollReveal()
+  const [productsTarget, productsVisible] = useScrollReveal()
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -337,12 +337,12 @@ function LandingPage() {
       </div>
 
       <div
-        ref={whyReveal.ref}
-        className={`scroll-reveal ${whyReveal.visible ? 'visible' : ''}`}
+        ref={whyTarget}
+        className={`scroll-reveal ${whyVisible ? 'visible' : ''}`}
         id="why"
         style={{ maxWidth: '1100px', margin: '20px auto 60px', padding: '0 20px', textAlign: 'center' }}
       >
-        <h2 style={{ marginBottom: '16px', fontWeight: whyReveal.visible ? 800 : 700 }}>Why Cartly</h2>
+        <h2 style={{ marginBottom: '16px', fontWeight: whyVisible ? 800 : 700 }}>Why Cartly</h2>
         <p
           style={{
             color: 'var(--color-muted)',
@@ -350,7 +350,7 @@ function LandingPage() {
             margin: '0 auto 28px',
             fontSize: '15px',
             lineHeight: 1.6,
-            fontWeight: whyReveal.visible ? 600 : 400,
+            fontWeight: whyVisible ? 600 : 400,
           }}
         >
           Most commerce platforms make you choose between simplicity and control.
@@ -413,12 +413,12 @@ function LandingPage() {
       </div>
 
       <div
-        ref={productsReveal.ref}
-        className={`scroll-reveal ${productsReveal.visible ? 'visible' : ''}`}
+        ref={productsTarget}
+        className={`scroll-reveal ${productsVisible ? 'visible' : ''}`}
         id="products"
         style={{ maxWidth: '1100px', margin: '20px auto 60px', padding: '0 20px', textAlign: 'center' }}
       >
-        <h2 style={{ marginBottom: '16px', fontWeight: productsReveal.visible ? 800 : 700 }}>Products</h2>
+        <h2 style={{ marginBottom: '16px', fontWeight: productsVisible ? 800 : 700 }}>Products</h2>
         <p
           style={{
             color: 'var(--color-muted)',
@@ -426,7 +426,7 @@ function LandingPage() {
             margin: '0 auto 28px',
             fontSize: '15px',
             lineHeight: 1.6,
-            fontWeight: productsReveal.visible ? 600 : 400,
+            fontWeight: productsVisible ? 600 : 400,
           }}
         >
           Every tool a small store actually needs, none of the bloat larger platforms

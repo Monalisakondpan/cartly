@@ -7,6 +7,7 @@ import BackButton from './BackButton'
 import { COUNTRIES, DIAL_CODES } from './countries'
 import { validatePassword } from './utils/validation'
 import { COOKIE_SESSION } from './session'
+import type { AuthResult } from './apiTypes'
 
 const REGISTER_MUTATION = gql`
   mutation Register(
@@ -74,8 +75,8 @@ function Register({ onLoginSuccess }: RegisterProps) {
   const [validationError, setValidationError] = useState('')
 
   const [register, { loading: registering, error: registerError }] = useMutation(REGISTER_MUTATION)
-  const [login, { loading: loggingIn }] = useMutation(LOGIN_MUTATION)
-  const [registerCustomer, { loading: registeringCustomer, error: registerCustomerError }] = useMutation(REGISTER_CUSTOMER_MUTATION)
+  const [login, { loading: loggingIn }] = useMutation<{ login: AuthResult }>(LOGIN_MUTATION)
+  const [registerCustomer, { loading: registeringCustomer, error: registerCustomerError }] = useMutation<{ registerCustomer: AuthResult }>(REGISTER_CUSTOMER_MUTATION)
 
   const navigate = useNavigate()
 
@@ -105,7 +106,8 @@ function Register({ onLoginSuccess }: RegisterProps) {
         },
       })
       const loginResult = await login({ variables: { email, password } })
-      const token = (loginResult.data as any).login.token
+      const token = loginResult.data?.login.token
+      if (!token) return
       localStorage.setItem('refreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       onLoginSuccess(token)
       navigate('/dashboard')
@@ -130,7 +132,8 @@ function Register({ onLoginSuccess }: RegisterProps) {
       const result = await registerCustomer({
         variables: { email, password, fullName },
       })
-      const token = (result.data as any).registerCustomer.token
+      const token = result.data?.registerCustomer.token
+      if (!token) return
       localStorage.setItem('customerToken', token)
       localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       navigate('/explore')

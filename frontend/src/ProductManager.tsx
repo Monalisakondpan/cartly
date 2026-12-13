@@ -135,7 +135,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
   const [createProduct] = useMutation(CREATE_PRODUCT_MUTATION)
   const [updateProduct] = useMutation(UPDATE_PRODUCT_MUTATION)
   const [deleteProduct] = useMutation(DELETE_PRODUCT_MUTATION)
-  const [generateDescription, { loading: generating }] = useMutation(GENERATE_DESCRIPTION_MUTATION)
+  const [generateDescription, { loading: generating }] = useMutation<{ generateProductDescription: string }>(GENERATE_DESCRIPTION_MUTATION)
 
   const { data: categoryData, refetch: refetchCategories } = useQuery<{ categories: Category[] }>(CATEGORIES_QUERY, {
     variables: { storeId },
@@ -237,7 +237,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
       const result = await generateDescription({
         variables: { name, keywords: keywords || null },
       })
-      const generated = (result.data as any)?.generateProductDescription
+      const generated = result.data?.generateProductDescription
       if (generated) {
         setDescription(generated)
       }

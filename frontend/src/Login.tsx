@@ -42,7 +42,7 @@ function Login({ onLoginSuccess }: LoginProps) {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [login, { loading, error }] = useMutation<{ login: AuthResult }>(LOGIN_MUTATION)
-  const [loginCustomer, { loading: loadingCustomer, error: customerError }] = useMutation(LOGIN_CUSTOMER_MUTATION)
+  const [loginCustomer, { loading: loadingCustomer, error: customerError }] = useMutation<{ loginCustomer: AuthResult }>(LOGIN_CUSTOMER_MUTATION)
   const navigate = useNavigate()
 
   const handleSellerSubmit = async (e: FormEvent) => {
@@ -65,7 +65,8 @@ function Login({ onLoginSuccess }: LoginProps) {
     e.preventDefault()
     try {
       const result = await loginCustomer({ variables: { email, password } })
-      const token = (result.data as any).loginCustomer.token
+      const token = result.data?.loginCustomer.token
+      if (!token) return
       localStorage.setItem('customerToken', token)
       localStorage.setItem('customerRefreshToken', COOKIE_SESSION) // refresh token is in an httpOnly cookie
       setEmail('')

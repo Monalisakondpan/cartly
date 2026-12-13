@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
+import { describeChange } from './describeChange'
 
-export const AGENT_PROPOSALS_QUERY = gqlCore`
+const AGENT_PROPOSALS_QUERY = gqlCore`
   query AgentProposals($status: String) {
     agentProposals(status: $status) {
       id
@@ -17,7 +18,7 @@ export const AGENT_PROPOSALS_QUERY = gqlCore`
   }
 `
 
-export const RUN_AUDIT_MUTATION = gqlCore`
+const RUN_AUDIT_MUTATION = gqlCore`
   mutation RunStoreAuditAgent {
     runStoreAuditAgent {
       id
@@ -25,7 +26,7 @@ export const RUN_AUDIT_MUTATION = gqlCore`
   }
 `
 
-export const REVIEW_PROPOSAL_MUTATION = gqlCore`
+const REVIEW_PROPOSAL_MUTATION = gqlCore`
   mutation ReviewAgentProposal($proposalId: ID!, $approve: Boolean!) {
     reviewAgentProposal(proposalId: $proposalId, approve: $approve) {
       id
@@ -51,25 +52,6 @@ const ACTION_LABELS: Record<string, string> = {
   PRICE_ADJUSTMENT: 'Set price',
 }
 
-// describeChange turns a proposal payload into the sentence shown to the owner.
-export function describeChange(actionType: string, payload: string): string {
-  let p: Record<string, unknown>
-  try {
-    p = JSON.parse(payload)
-  } catch {
-    return 'Unreadable proposal'
-  }
-  switch (actionType) {
-    case 'RESTOCK_ALERT':
-      return `Add ${p.recommended_add_stock} units to stock`
-    case 'UPDATE_DESCRIPTION':
-      return `Set description to: "${p.description}"`
-    case 'PRICE_ADJUSTMENT':
-      return `Set price to ${Number(p.price).toFixed(2)}`
-    default:
-      return 'Unknown change'
-  }
-}
 
 function AgentAuditPanel() {
   const { data, loading, error, refetch } = useQuery<{ agentProposals: AgentProposal[] }>(

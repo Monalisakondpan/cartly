@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
@@ -62,13 +62,16 @@ function StoreDashboard() {
 
   const store = data?.myStore
 
-  useEffect(() => {
-    if (store) {
-      setName(store.name)
-      setSlug(store.slug)
-      setDescription(store.description || '')
-    }
-  }, [store])
+  // Fill the form whenever the saved store changes (adjusting state while
+  // rendering rather than in an effect).
+  const savedKey = store ? JSON.stringify([store.id, store.name, store.slug, store.description]) : ''
+  const [formKey, setFormKey] = useState('')
+  if (store && formKey !== savedKey) {
+    setFormKey(savedKey)
+    setName(store.name)
+    setSlug(store.slug)
+    setDescription(store.description || '')
+  }
 
   if (loading) return <p>Loading store...</p>
   if (error) return <p style={{ color: 'red' }}>Error: {error.message}</p>

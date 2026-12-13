@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
+import { ORDERS_PAGE_SIZE } from './pagination'
 
-export const CUSTOMER_ORDERS_QUERY = gql`
+const CUSTOMER_ORDERS_QUERY = gql`
   query CustomerOrders($limit: Int, $offset: Int) {
     customerOrders(limit: $limit, offset: $offset) {
       id
@@ -30,8 +31,6 @@ export type CustomerOrder = {
   total: number
   items: { id: string; productName: string | null; quantity: number; priceAtPurchase: number }[]
 }
-
-export const ORDERS_PAGE_SIZE = 10
 
 const STATUS_LABELS: Record<string, string> = {
   pending: 'Pending',

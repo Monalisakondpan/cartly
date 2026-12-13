@@ -5,7 +5,8 @@ import type { PlatformStats, AdminStoreRow, AdminOwnerRow, AdminCustomerRow, Adm
 import { useNavigate } from 'react-router-dom'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
-import Pager, { PAGE_SIZE, splitPage } from './Pager'
+import Pager from './Pager'
+import { PAGE_SIZE, splitPage } from './pagination'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData($limit: Int, $storesOffset: Int, $ownersOffset: Int, $customersOffset: Int, $ordersOffset: Int) {
@@ -201,7 +202,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
               {stores.length === 0 ? (
                 <p style={{ color: 'var(--color-muted)' }}>No stores yet.</p>
               ) : (
-                stores.map((store: any) => (
+                stores.map((store) => (
                   <div
                     key={store.id}
                     style={{
@@ -243,7 +244,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
               {owners.length === 0 ? (
                 <p style={{ color: 'var(--color-muted)' }}>No owners yet.</p>
               ) : (
-                owners.map((owner: any) => (
+                owners.map((owner) => (
                   <div
                     key={owner.id}
                     style={{
@@ -273,7 +274,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
               {customers.length === 0 ? (
                 <p style={{ color: 'var(--color-muted)' }}>No customers yet.</p>
               ) : (
-                customers.map((customer: any) => (
+                customers.map((customer) => (
                   <div
                     key={customer.id}
                     style={{
@@ -300,7 +301,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
               {orders.length === 0 ? (
                 <p style={{ color: 'var(--color-muted)' }}>No orders yet.</p>
               ) : (
-                orders.map((order: any) => (
+                orders.map((order) => (
                   <div
                     key={order.id}
                     style={{

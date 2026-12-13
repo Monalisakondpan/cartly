@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { addToCart, cartCount as countCart } from './cartUtils'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
@@ -36,7 +36,6 @@ function ProductDetail() {
   const { slug, productSlug } = useParams<{ slug: string; productSlug: string }>()
   const navigate = useNavigate()
   const [quantity, setQuantity] = useState(1)
-  const [cartCount, setCartCount] = useState(0)
   const customerToken = localStorage.getItem('customerToken')
   const ownerToken = localStorage.getItem('token')
   const isCustomerLoggedIn = !!customerToken
@@ -53,11 +52,11 @@ function ProductDetail() {
   })
   const product = productData?.productBySlug
 
-  const refreshCartCount = () => setCartCount(countCart(`cart_${slug}`))
-
-  useEffect(() => {
-    refreshCartCount()
-  }, [slug])
+  // The count is read from the saved cart on every render; bumping this
+  // re-renders after the cart changes.
+  const [, setCartVersion] = useState(0)
+  const cartCount = countCart(`cart_${slug}`)
+  const refreshCartCount = () => setCartVersion((v) => v + 1)
 
   const handleCustomerLogout = async () => {
     await logoutSession(CUSTOMER_SESSION)
