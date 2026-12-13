@@ -17,6 +17,7 @@ import { logoutSession } from '../session'
 import { tokenStore } from '../tokenStore'
 import { imageUri } from '../config'
 import { errorMessage } from '../errors'
+import { nameError, slugError, slugify } from '../validation'
 import { ErrorNotice } from '../components/error-notice'
 
 const MY_STORE_QUERY = gql`
@@ -164,7 +165,12 @@ export default function DashboardScreen() {
   }
 
   const handleAddCategory = async () => {
-    if (!store || !newCategoryName || !newCategorySlug) return
+    if (!store) return
+    const problem = nameError(newCategoryName, 'Category name', 100) ?? slugError(newCategorySlug)
+    if (problem) {
+      Alert.alert('Check the category', problem)
+      return
+    }
     try {
       await createCategory({
         variables: { storeId: store.id, name: newCategoryName, slug: newCategorySlug },
@@ -224,14 +230,17 @@ export default function DashboardScreen() {
               placeholder="Name"
               placeholderTextColor="#9a9a9a"
               value={newCategoryName}
-              onChangeText={setNewCategoryName}
+              onChangeText={(text) => {
+                setNewCategoryName(text)
+                if (!newCategorySlug || newCategorySlug === slugify(newCategoryName)) setNewCategorySlug(slugify(text))
+              }}
             />
             <TextInput
               style={[styles.input, styles.categoryInput]}
               placeholder="Slug"
               placeholderTextColor="#9a9a9a"
               value={newCategorySlug}
-              onChangeText={setNewCategorySlug}
+              onChangeText={(text) => setNewCategorySlug(text.toLowerCase())}
               autoCapitalize="none"
             />
             <TouchableOpacity style={styles.addCategoryButton} onPress={handleAddCategory} disabled={creatingCategory}>

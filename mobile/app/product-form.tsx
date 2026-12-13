@@ -20,6 +20,7 @@ import { UPLOAD_URL, imageUri } from '../config'
 import { getValidToken } from '../session'
 import { tokenStore } from '../tokenStore'
 import { errorMessage } from '../errors'
+import { SLUG_HINT, productFormError, slugify } from '../validation'
 
 const MY_STORE_QUERY = gql`
   query MyStore {
@@ -176,18 +177,23 @@ export default function ProductFormScreen() {
 
   const handleSubmit = async () => {
     setErrorMsg('')
+    const problem = productFormError({ name, slug, price, stockQuantity, weightGrams, description })
+    if (problem) {
+      setErrorMsg(problem)
+      return
+    }
     try {
       if (isEditing) {
         await updateProduct({
           variables: {
             id: params.id,
-            name,
+            name: name.trim(),
             slug,
             description,
-            price: parseFloat(price),
-            stockQuantity: parseInt(stockQuantity),
+            price: Number(price),
+            stockQuantity: Number(stockQuantity),
             imageUrl: imageUrl || null,
-            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+            weightGrams: weightGrams ? Number(weightGrams) : null,
           },
         })
       } else {
@@ -195,13 +201,13 @@ export default function ProductFormScreen() {
         await createProduct({
           variables: {
             storeId,
-            name,
+            name: name.trim(),
             slug,
             description,
-            price: parseFloat(price),
-            stockQuantity: parseInt(stockQuantity),
+            price: Number(price),
+            stockQuantity: Number(stockQuantity),
             imageUrl: imageUrl || null,
-            weightGrams: weightGrams ? parseInt(weightGrams) : null,
+            weightGrams: weightGrams ? Number(weightGrams) : null,
           },
         })
       }
@@ -230,8 +236,13 @@ export default function ProductFormScreen() {
             )}
           </TouchableOpacity>
 
-          <TextInput style={styles.input} placeholder="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={setName} />
-          <TextInput style={styles.input} placeholder="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={setSlug} autoCapitalize="none" />
+          <TextInput style={styles.input} placeholder="Name" placeholderTextColor="#9a9a9a" value={name} onChangeText={(text) => {
+            setName(text)
+            // Suggest a slug from the name until the seller edits it.
+            if (!slug || slug === slugify(name)) setSlug(slugify(text))
+          }} />
+          <TextInput style={styles.input} placeholder="Slug" placeholderTextColor="#9a9a9a" value={slug} onChangeText={(text) => setSlug(text.toLowerCase())} autoCapitalize="none" autoCorrect={false} maxLength={100} />
+          <Text style={styles.hint}>{SLUG_HINT}</Text>
 
           <TextInput
             style={[styles.input, styles.textArea]}
@@ -271,6 +282,7 @@ export default function ProductFormScreen() {
 }
 
 const styles = StyleSheet.create({
+  hint: { color: '#6B6B6B', fontSize: 12, marginTop: -6, marginBottom: 12 },
   wrapper: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     backgroundColor: '#111111',
