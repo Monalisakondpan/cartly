@@ -73,6 +73,8 @@ type CustomerWithStats struct {
 	ID       string `json:"id"`
 	Email    string `json:"email"`
 	FullName string `json:"fullName"`
+	// True while an admin has suspended the account.
+	Suspended bool `json:"suspended"`
 }
 
 type LoginAdminInput struct {
@@ -172,6 +174,8 @@ type OwnerWithStats struct {
 	FirstName *string `json:"firstName,omitempty"`
 	LastName  *string `json:"lastName,omitempty"`
 	Country   *string `json:"country,omitempty"`
+	// True while an admin has suspended the account.
+	Suspended bool `json:"suspended"`
 }
 
 type PlatformStats struct {

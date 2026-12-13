@@ -31,11 +31,13 @@ const PLATFORM_DATA_QUERY = gql`
       firstName
       lastName
       country
+      suspended
     }
     allCustomers(limit: $limit, offset: $customersOffset) {
       id
       email
       fullName
+      suspended
     }
     allOrders(limit: $limit, offset: $ordersOffset) {
       id
@@ -50,6 +52,12 @@ const PLATFORM_DATA_QUERY = gql`
 const ADMIN_DELETE_STORE_MUTATION = gql`
   mutation AdminDeleteStore($storeId: ID!) {
     adminDeleteStore(storeId: $storeId)
+  }
+`
+
+const SET_SUSPENDED_MUTATION = gql`
+  mutation AdminSetAccountSuspended($role: String!, $id: ID!, $suspended: Boolean!) {
+    adminSetAccountSuspended(role: $role, id: $id, suspended: $suspended)
   }
 `
 
@@ -96,6 +104,40 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
   })
 
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [setSuspended] = useMutation(SET_SUSPENDED_MUTATION, {
+    context: { headers: { authorization: `Bearer ${adminToken}` } },
+  })
+  const [suspendingKey, setSuspendingKey] = useState<string | null>(null)
+
+  const handleSuspend = async (role: 'owner' | 'customer', id: string, email: string, suspend: boolean) => {
+    const what = role === 'owner' ? 'seller' : 'customer'
+    const message = suspend
+      ? `Suspend the ${what} ${email}? They are logged out within 15 minutes and can't log in again${
+          role === 'owner' ? ', and their store is hidden and takes no orders' : ''
+        } until you reactivate the account. Nothing is deleted.`
+      : `Reactivate the ${what} ${email}? They can log in again${role === 'owner' ? ' and their store reopens' : ''}.`
+    if (!window.confirm(message)) return
+    setSuspendingKey(`${role}:${id}`)
+    try {
+      await setSuspended({ variables: { role, id, suspended: suspend } })
+      refetch()
+    } catch (err) {
+      alert(`Could not change the account: ${err instanceof Error ? err.message : 'please try again.'}`)
+    } finally {
+      setSuspendingKey(null)
+    }
+  }
+
+  const suspendButton = (role: 'owner' | 'customer', row: { id: string; email: string; suspended: boolean }) => (
+    <button
+      className={row.suspended ? undefined : 'secondary'}
+      onClick={() => handleSuspend(role, row.id, row.email, !row.suspended)}
+      disabled={suspendingKey === `${role}:${row.id}`}
+      aria-label={`${row.suspended ? 'Reactivate' : 'Suspend'} ${row.email}`}
+    >
+      {row.suspended ? 'Reactivate' : 'Suspend'}
+    </button>
+  )
 
   const handleDeleteStore = async (storeId: string, storeName: string) => {
     const confirmed = window.confirm(
@@ -250,15 +292,23 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     style={{
                       padding: '14px 0',
                       borderBottom: '1px solid var(--color-border)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '12px',
                     }}
                   >
-                    <strong>{owner.email}</strong>
-                    <div style={{ fontSize: '13px', color: 'var(--color-muted)' }}>
-                      {(owner.firstName || owner.lastName)
-                        ? `${owner.firstName || ''} ${owner.lastName || ''}`.trim()
-                        : 'No name set'}
-                      {owner.country && ` · ${owner.country}`}
+                    <div>
+                      <strong>{owner.email}</strong>
+                      {owner.suspended && <span className="tag" style={{ marginLeft: '8px' }}>Suspended</span>}
+                      <div style={{ fontSize: '13px', color: 'var(--color-muted)' }}>
+                        {(owner.firstName || owner.lastName)
+                          ? `${owner.firstName || ''} ${owner.lastName || ''}`.trim()
+                          : 'No name set'}
+                        {owner.country && ` · ${owner.country}`}
+                      </div>
                     </div>
+                    {suspendButton('owner', owner)}
                   </div>
                 ))
               )}
@@ -280,12 +330,18 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     style={{
                       padding: '14px 0',
                       borderBottom: '1px solid var(--color-border)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '12px',
                     }}
                   >
-                    <strong>{customer.email}</strong>
-                    <div style={{ fontSize: '13px', color: 'var(--color-muted)' }}>
-                      {customer.fullName}
+                    <div>
+                      <strong>{customer.email}</strong>
+                      {customer.suspended && <span className="tag" style={{ marginLeft: '8px' }}>Suspended</span>}
+                      <div style={{ fontSize: '13px', color: 'var(--color-muted)' }}>{customer.fullName}</div>
                     </div>
+                    {suspendButton('customer', customer)}
                   </div>
                 ))
               )}

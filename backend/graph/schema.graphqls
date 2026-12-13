@@ -338,12 +338,16 @@ type OwnerWithStats {
   firstName: String
   lastName: String
   country: String
+  "True while an admin has suspended the account."
+  suspended: Boolean!
 }
 
 type CustomerWithStats {
   id: ID!
   email: String!
   fullName: String!
+  "True while an admin has suspended the account."
+  suspended: Boolean!
 }
 
 type OrderWithDetails {
@@ -360,6 +364,15 @@ extend type Query {
   allOwners(limit: Int, offset: Int): [OwnerWithStats!]!
   allCustomers(limit: Int, offset: Int): [CustomerWithStats!]!
   allOrders(limit: Int, offset: Int): [OrderWithDetails!]!
+}
+
+extend type Mutation {
+  """
+  Admin: suspends (suspended: true) or reactivates a seller (role owner) or
+  customer account. A suspended account can't log in, its sessions end, and a
+  suspended seller's store is hidden and takes no orders. Nothing is deleted.
+  """
+  adminSetAccountSuspended(role: String!, id: ID!, suspended: Boolean!): Boolean!
 }
 
 type AgentProposal {

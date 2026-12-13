@@ -111,10 +111,11 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 	}
 	var user model.AuthUser
 	var passwordHash string
+	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, role, password_hash FROM users WHERE email = $1`,
+		`SELECT id, email, role, password_hash, suspended_at IS NOT NULL FROM users WHERE email = $1`,
 		input.Email,
-	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash)
+	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash, &suspended)
 	if err != nil {
 		burnPasswordCheck(input.Password)
 		r.recordLoginFailure(ctx, "owner", input.Email)
@@ -125,6 +126,10 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 		return nil, errInvalidLogin
 	}
 	r.clearLoginFailures(ctx, "owner", input.Email)
+	// Said only after a correct password, so it reveals nothing to a guesser.
+	if suspended {
+		return nil, ErrSuspended
+	}
 	token, err := auth.GenerateToken(user.ID, user.Role, r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -395,10 +400,11 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 	}
 	var customer model.Customer
 	var passwordHash string
+	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, full_name, password_hash FROM customers WHERE email = $1`,
+		`SELECT id, email, full_name, password_hash, suspended_at IS NOT NULL FROM customers WHERE email = $1`,
 		input.Email,
-	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash)
+	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash, &suspended)
 	if err != nil {
 		burnPasswordCheck(input.Password)
 		r.recordLoginFailure(ctx, "customer", input.Email)
@@ -409,6 +415,9 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 		return nil, errInvalidLogin
 	}
 	r.clearLoginFailures(ctx, "customer", input.Email)
+	if suspended {
+		return nil, ErrSuspended
+	}
 	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -454,6 +463,15 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 	ship := input.Shipping
 	if err := validShipping(ship); err != nil {
 		return nil, err
+	}
+	var storeOpen bool
+	if err := tx.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM stores WHERE id = $1 AND closed_at IS NULL AND `+ownerNotSuspended+`)`,
+		input.StoreID).Scan(&storeOpen); err != nil {
+		return nil, err
+	}
+	if !storeOpen {
+		return nil, apperr.New(apperr.NotFound, "this store is not taking orders")
 	}
 
 	type lineItem struct {
@@ -735,6 +753,20 @@ func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken *strin
 		return nil, apperr.New(apperr.Unavailable, "could not refresh your session, please log in again")
 	}
 
+	// Suspension revokes every refresh token; this also catches a refresh
+	// that raced with it.
+	if suspended, err := r.isSuspended(ctx, subjectRole, subjectID); err != nil {
+		return nil, err
+	} else if suspended {
+		if err := auth.RevokeAllRefreshTokens(ctx, r.DB, subjectID, subjectRole); err != nil {
+			return nil, err
+		}
+		if cookieRole != "" {
+			session.ClearRefreshCookie(ctx, cookieRole)
+		}
+		return nil, ErrSuspended
+	}
+
 	newToken, err := auth.GenerateToken(subjectID, subjectRole, r.Config.JWTSecret)
 	if err != nil {
 		return nil, err
@@ -907,6 +939,11 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	return true, nil
 }
 
+// AdminSetAccountSuspended is the resolver for the adminSetAccountSuspended field.
+func (r *mutationResolver) AdminSetAccountSuspended(ctx context.Context, role string, id string, suspended bool) (bool, error) {
+	return r.setAccountSuspended(ctx, role, id, suspended)
+}
+
 // RunStoreAuditAgent is the resolver for the runStoreAuditAgent field.
 func (r *mutationResolver) RunStoreAuditAgent(ctx context.Context) ([]*model.AgentProposal, error) {
 	return r.runStoreAudit(ctx)
@@ -1013,7 +1050,7 @@ func (r *queryResolver) Categories(ctx context.Context, storeID string) ([]*mode
 func (r *queryResolver) StoreBySlug(ctx context.Context, slug string) (*model.Store, error) {
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND ` + ownerNotSuspended,
 		slug,
 	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
@@ -1195,7 +1232,7 @@ func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32)
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND ` + ownerNotSuspended + ` ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1262,7 +1299,7 @@ func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, first_name, last_name, country FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, email, first_name, last_name, country, suspended_at IS NOT NULL FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1273,7 +1310,7 @@ func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int
 	var owners []*model.OwnerWithStats
 	for rows.Next() {
 		var o model.OwnerWithStats
-		if err := rows.Scan(&o.ID, &o.Email, &o.FirstName, &o.LastName, &o.Country); err != nil {
+		if err := rows.Scan(&o.ID, &o.Email, &o.FirstName, &o.LastName, &o.Country, &o.Suspended); err != nil {
 			return nil, err
 		}
 		owners = append(owners, &o)
@@ -1293,7 +1330,7 @@ func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, full_name FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, email, full_name, suspended_at IS NOT NULL FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -1304,7 +1341,7 @@ func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *
 	var customers []*model.CustomerWithStats
 	for rows.Next() {
 		var c model.CustomerWithStats
-		if err := rows.Scan(&c.ID, &c.Email, &c.FullName); err != nil {
+		if err := rows.Scan(&c.ID, &c.Email, &c.FullName, &c.Suspended); err != nil {
 			return nil, err
 		}
 		customers = append(customers, &c)

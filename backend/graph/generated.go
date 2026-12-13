@@ -105,13 +105,15 @@ type ComplexityRoot struct {
 	}
 
 	CustomerWithStats struct {
-		Email    func(childComplexity int) int
-		FullName func(childComplexity int) int
-		ID       func(childComplexity int) int
+		Email     func(childComplexity int) int
+		FullName  func(childComplexity int) int
+		ID        func(childComplexity int) int
+		Suspended func(childComplexity int) int
 	}
 
 	Mutation struct {
 		AdminDeleteStore           func(childComplexity int, storeID string) int
+		AdminSetAccountSuspended   func(childComplexity int, role string, id string, suspended bool) int
 		CancelMyOrder              func(childComplexity int, orderID string) int
 		ChangePassword             func(childComplexity int, currentPassword string, newPassword string) int
 		CreateCategory             func(childComplexity int, input model.NewCategory) int
@@ -177,6 +179,7 @@ type ComplexityRoot struct {
 		FirstName func(childComplexity int) int
 		ID        func(childComplexity int) int
 		LastName  func(childComplexity int) int
+		Suspended func(childComplexity int) int
 	}
 
 	PlatformStats struct {
@@ -282,6 +285,7 @@ type MutationResolver interface {
 	ChangePassword(ctx context.Context, currentPassword string, newPassword string) (bool, error)
 	RequestPasswordReset(ctx context.Context, emailAddress string, role string) (bool, error)
 	ResetPassword(ctx context.Context, token string, newPassword string) (bool, error)
+	AdminSetAccountSuspended(ctx context.Context, role string, id string, suspended bool) (bool, error)
 	RunStoreAuditAgent(ctx context.Context) ([]*model.AgentProposal, error)
 	ReviewAgentProposal(ctx context.Context, proposalID string, approve bool) (*model.AgentProposal, error)
 }
@@ -588,6 +592,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CustomerWithStats.ID(childComplexity), true
+	case "CustomerWithStats.suspended":
+		if e.ComplexityRoot.CustomerWithStats.Suspended == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CustomerWithStats.Suspended(childComplexity), true
 
 	case "Mutation.adminDeleteStore":
 		if e.ComplexityRoot.Mutation.AdminDeleteStore == nil {
@@ -600,6 +610,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.AdminDeleteStore(childComplexity, args["storeId"].(string)), true
+	case "Mutation.adminSetAccountSuspended":
+		if e.ComplexityRoot.Mutation.AdminSetAccountSuspended == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_adminSetAccountSuspended_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.AdminSetAccountSuspended(childComplexity, args["role"].(string), args["id"].(string), args["suspended"].(bool)), true
 	case "Mutation.cancelMyOrder":
 		if e.ComplexityRoot.Mutation.CancelMyOrder == nil {
 			break
@@ -1037,6 +1058,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.OwnerWithStats.LastName(childComplexity), true
+	case "OwnerWithStats.suspended":
+		if e.ComplexityRoot.OwnerWithStats.Suspended == nil {
+			break
+		}
+
+		return e.ComplexityRoot.OwnerWithStats.Suspended(childComplexity), true
 
 	case "PlatformStats.totalCustomers":
 		if e.ComplexityRoot.PlatformStats.TotalCustomers == nil {
@@ -1671,6 +1698,8 @@ func (ec *executionContext) childFields_CustomerWithStats(ctx context.Context, f
 		return ec.fieldContext_CustomerWithStats_email(ctx, field)
 	case "fullName":
 		return ec.fieldContext_CustomerWithStats_fullName(ctx, field)
+	case "suspended":
+		return ec.fieldContext_CustomerWithStats_suspended(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CustomerWithStats", field.Name)
 }
@@ -1749,6 +1778,8 @@ func (ec *executionContext) childFields_OwnerWithStats(ctx context.Context, fiel
 		return ec.fieldContext_OwnerWithStats_lastName(ctx, field)
 	case "country":
 		return ec.fieldContext_OwnerWithStats_country(ctx, field)
+	case "suspended":
+		return ec.fieldContext_OwnerWithStats_suspended(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type OwnerWithStats", field.Name)
 }
@@ -1988,6 +2019,36 @@ func (ec *executionContext) field_Mutation_adminDeleteStore_args(ctx context.Con
 		return nil, err
 	}
 	args["storeId"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_adminSetAccountSuspended_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "role",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["role"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "id",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNID2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "suspended",
+		func(ctx context.Context, v any) (bool, error) {
+			return ec.unmarshalNBoolean2bool(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["suspended"] = arg2
 	return args, nil
 }
 
@@ -3747,6 +3808,29 @@ func (ec *executionContext) fieldContext_CustomerWithStats_fullName(_ context.Co
 	return graphql.NewScalarFieldContext("CustomerWithStats", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _CustomerWithStats_suspended(ctx context.Context, field graphql.CollectedField, obj *model.CustomerWithStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_CustomerWithStats_suspended(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Suspended, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_CustomerWithStats_suspended(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("CustomerWithStats", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _Mutation_createProduct(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -4805,6 +4889,50 @@ func (ec *executionContext) fieldContext_Mutation_resetPassword(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_adminSetAccountSuspended(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_adminSetAccountSuspended(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().AdminSetAccountSuspended(ctx, fc.Args["role"].(string), fc.Args["id"].(string), fc.Args["suspended"].(bool))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_adminSetAccountSuspended(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_adminSetAccountSuspended_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_runStoreAuditAgent(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -5518,6 +5646,29 @@ func (ec *executionContext) _OwnerWithStats_country(ctx context.Context, field g
 }
 func (ec *executionContext) fieldContext_OwnerWithStats_country(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("OwnerWithStats", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _OwnerWithStats_suspended(ctx context.Context, field graphql.CollectedField, obj *model.OwnerWithStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_OwnerWithStats_suspended(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Suspended, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_OwnerWithStats_suspended(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("OwnerWithStats", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
 func (ec *executionContext) _PlatformStats_totalStores(ctx context.Context, field graphql.CollectedField, obj *model.PlatformStats) (ret graphql.Marshaler) {
@@ -9390,6 +9541,11 @@ func (ec *executionContext) _CustomerWithStats(ctx context.Context, sel ast.Sele
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "suspended":
+			out.Values[i] = ec._CustomerWithStats_suspended(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -9602,6 +9758,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "resetPassword":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_resetPassword(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "adminSetAccountSuspended":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_adminSetAccountSuspended(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
@@ -9885,6 +10048,11 @@ func (ec *executionContext) _OwnerWithStats(ctx context.Context, sel ast.Selecti
 		case "country":
 			out.Values[i] = ec._OwnerWithStats_country(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "suspended":
+			out.Values[i] = ec._OwnerWithStats_suspended(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
