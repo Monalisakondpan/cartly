@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -18,6 +18,7 @@ import {
 import { GRAPHQL_URL } from '../../../config'
 import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
+import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -48,10 +49,6 @@ const CREATE_ORDER_MUTATION = gql`
 `
 
 type CartItem = { id: string; name: string; price: number; quantity: number; imageUrl?: string | null }
-
-function generateIdempotencyKey(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
 
 export default function CheckoutScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>()
@@ -104,10 +101,15 @@ export default function CheckoutScreen() {
     }
   }
 
+  // Blocks a second tap while the first order is still being sent.
+  const placing = useRef(false)
+
   const handlePlaceOrder = async () => {
+    if (placing.current) return
+    placing.current = true
     setErrorMsg('')
-    const idempotencyKey = generateIdempotencyKey()
     try {
+      const idempotencyKey = await orderKeyFor(slug, items)
       const storeRes = await fetch(GRAPHQL_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -126,8 +128,11 @@ export default function CheckoutScreen() {
       })
       setOrderResult((result.data as any).createOrder)
       await AsyncStorage.removeItem(cartKey)
+      await clearOrderKey(slug)
     } catch (err: any) {
       setErrorMsg(err.message)
+    } finally {
+      placing.current = false
     }
   }
 
