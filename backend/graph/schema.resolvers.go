@@ -564,7 +564,16 @@ func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string
 	if user == nil || user.Role != "owner" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
-	return r.changeOrderStatus(ctx, user.UserID, orderID, input.Status)
+	return r.changeOrderStatus(ctx, orderActor{role: "owner", id: user.UserID}, orderID, input.Status)
+}
+
+// CancelMyOrder is the resolver for the cancelMyOrder field.
+func (r *mutationResolver) CancelMyOrder(ctx context.Context, orderID string) (*model.Order, error) {
+	user := auth.GetUserFromContext(ctx)
+	if user == nil || user.Role != "customer" {
+		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
+	}
+	return r.changeOrderStatus(ctx, orderActor{role: "customer", id: user.UserID}, orderID, "cancelled")
 }
 
 // GenerateProductDescription is the resolver for the generateProductDescription field.

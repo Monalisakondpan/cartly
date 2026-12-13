@@ -41,11 +41,13 @@ const UPDATE_ORDER_STATUS_MUTATION = gql`
   }
 `
 
-// Same moves the server allows: forward only, cancel before shipping.
+// Same moves the server allows: forward only, cancel before shipping,
+// delivered after shipped.
 const NEXT_STATUSES: Record<string, string[]> = {
   pending: ['paid', 'cancelled'],
   paid: ['shipped', 'cancelled'],
-  shipped: [],
+  shipped: ['delivered'],
+  delivered: [],
   cancelled: [],
 }
 

@@ -215,7 +215,10 @@ input UpdateOrderStatusInput {
   status: String!
 }
 extend type Mutation {
+  "Seller: moves an order of their store on (pending, paid, shipped, delivered) or cancels it before shipping."
   updateOrderStatus(orderId: ID!, input: UpdateOrderStatusInput!): Order!
+  "Customer: cancels their own order while it is still pending. Its items go back into stock."
+  cancelMyOrder(orderId: ID!): Order!
 }
 extend type Mutation {
   generateProductDescription(name: String!, keywords: String): String!
