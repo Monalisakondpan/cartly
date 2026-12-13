@@ -135,10 +135,10 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 
 **Prerequisites**
 - Go 1.26+
-- Node.js 20+
+- Node.js 20+ for the website; 22.13+ or 24 for the mobile app (Expo SDK 58)
 - PostgreSQL 14+
 - Or just Docker: see "Run everything with Docker" below
-- Expo Go app (for mobile testing)
+- Expo Go app from the App Store or Play Store (the mobile app uses Expo SDK 58, the version current store builds run)
 
 ### Run everything with Docker
 ```bash

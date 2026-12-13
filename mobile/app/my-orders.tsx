@@ -145,7 +145,7 @@ export default function MyOrdersScreen() {
                 <Text style={[styles.pagerText, !hasNext && styles.disabled]}>Next</Text>
               </TouchableOpacity>
             </View>
-          ) : null
+          ) : undefined
         }
       />
     </View>
