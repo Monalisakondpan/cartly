@@ -67,10 +67,17 @@ describe('mobile session', () => {
 
   it('ends the session when the server rejects the refresh token', async () => {
     await saveSession('admin', jwt({ role: 'admin', exp: 1 }), 'revoked')
-    fetchMock.mockReturnValue(reply({ errors: [{ message: 'invalid or expired session' }] }))
+    fetchMock.mockReturnValue(reply({ errors: [{ message: 'invalid or expired session', extensions: { code: 'UNAUTHENTICATED' } }] }))
     expect(await getValidToken('admin')).toBeNull()
     expect(store.has('adminToken')).toBe(false)
     expect(store.has('adminRefreshToken')).toBe(false)
+  })
+
+  it('keeps the session when the server is only busy or rate limiting', async () => {
+    await saveSession('owner', jwt({ role: 'owner', exp: 1 }), 'r1')
+    fetchMock.mockReturnValue(reply({ errors: [{ message: 'Too many requests', extensions: { code: 'RATE_LIMITED' } }] }))
+    await refreshSession('owner')
+    expect(store.get('refreshToken')).toBe('r1')
   })
 
   it('keeps the session on a network error', async () => {

@@ -62,6 +62,21 @@ export async function clearSession(role: Role) {
 const inFlight = new Map<Role, Promise<string | null>>()
 
 /**
+ * Whether a refresh answer means the session is really over. Only the
+ * server saying the token is invalid, revoked or the account suspended
+ * ends it; a busy server, a rate limit or an internal error does not, so
+ * the user stays logged in and the next request tries again.
+ */
+export function sessionIsOver(errors: unknown): boolean {
+  if (!Array.isArray(errors)) return false
+  return errors.some((e) => {
+    const code = (e as { extensions?: { code?: unknown } })?.extensions?.code
+    return code === 'UNAUTHENTICATED' || code === 'FORBIDDEN'
+  })
+}
+
+
+/**
  * Trades the refresh token for a new access token and a new refresh token.
  * Returns the new access token, or null when the session is over (both
  * tokens are then removed). A network error keeps the tokens.
@@ -80,8 +95,10 @@ export function refreshSession(role: Role): Promise<string | null> {
         { refreshToken },
       )
       const data = json.data?.refreshToken
-      if (json.errors || !data?.token || !data?.refreshToken) {
-        await clearSession(role)
+      if (!data?.token || !data?.refreshToken) {
+        // Only end the session when the server rejected the token; a
+        // temporary problem (busy, rate limited) keeps it for the next try.
+        if (sessionIsOver(json.errors)) await clearSession(role)
         return null
       }
       await saveSession(role, data.token, data.refreshToken)

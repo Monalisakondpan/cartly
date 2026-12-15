@@ -70,6 +70,21 @@ async function graphql(query: string, variables: Record<string, unknown>) {
 // a stolen token and the server would end every session of the account.
 const inFlight = new Map<string, Promise<string | null>>()
 
+/**
+ * Whether a refresh answer means the session is really over. Only the
+ * server saying the token is invalid, revoked or the account suspended
+ * ends it; a busy server, a rate limit or an internal error does not, so
+ * the user stays logged in and the next request tries again.
+ */
+export function sessionIsOver(errors: unknown): boolean {
+  if (!Array.isArray(errors)) return false
+  return errors.some((e) => {
+    const code = (e as { extensions?: { code?: unknown } })?.extensions?.code
+    return code === 'UNAUTHENTICATED' || code === 'FORBIDDEN'
+  })
+}
+
+
 /** True when a token expires within 30 seconds (or can't be read). */
 export function expiresSoon(token: string, now = Date.now()): boolean {
   try {
@@ -119,9 +134,10 @@ export function refreshSession(set: TokenSet): Promise<string | null> {
         { refreshToken: legacy, role: set.role },
       )
       const data = json.data?.refreshToken
-      if (json.errors || !data?.token) {
-        // The server rejected the token: this session is over.
-        clearSession(set)
+      if (!data?.token) {
+        // Only end the session when the server rejected the token; a
+        // temporary problem keeps it for the next try.
+        if (sessionIsOver(json.errors)) clearSession(set)
         return null
       }
       startSession(set, data.token)
