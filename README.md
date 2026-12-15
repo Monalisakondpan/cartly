@@ -8,7 +8,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI agent with a human in the loop:** an LLM audits each seller's catalog and proposes fixes as structured JSON. Nothing changes until the seller approves.
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
-- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 310 automated tests (173 Go + 96 web Vitest + 41 mobile Vitest).
+- **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 430 automated tests (212 Go + 152 web Vitest + 45 mobile Vitest + 17 mobile screen tests + 4 end-to-end browser tests).
 - **Security by design:** JWT with refresh-token rotation in httpOnly cookies, instant session cut-off (logout from all devices, password change and suspension take effect on the next request), a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
@@ -16,7 +16,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Web Frontend:** React · TypeScript · Vite · Apollo Client
 - **Mobile:** React Native (Expo) · TypeScript · Expo Router · Apollo Client
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
-- **Testing:** Go testing (173 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (96 web tests) · Vitest for the mobile app (41 tests)
+- **Testing:** Go testing (212 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (152 web tests) · Vitest (45 mobile logic tests) and Jest + React Native Testing Library (17 mobile screen tests) · Playwright (4 end-to-end tests through the real website, API and database)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
 - **Security scanning:** CodeQL static analysis (SAST) for Go and TypeScript, govulncheck for Go, npm audit for both apps, and Dependabot pull requests for vulnerable dependencies
 
