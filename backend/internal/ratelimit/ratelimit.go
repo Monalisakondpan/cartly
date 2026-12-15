@@ -5,6 +5,7 @@
 package ratelimit
 
 import (
+	"context"
 	"math"
 	"net"
 	"net/http"
@@ -163,13 +164,28 @@ func (s *Shared) Middleware(next http.Handler) http.Handler {
 
 func middleware(clientKey func(*http.Request) string, allow func(*http.Request, string) (bool, int), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ok, retryAfter := allow(r, clientKey(r)); !ok {
+		key := clientKey(r)
+		if ok, retryAfter := allow(r, key); !ok {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", strconv.Itoa(max(1, retryAfter)))
 			w.WriteHeader(http.StatusTooManyRequests)
 			w.Write([]byte(`{"errors":[{"message":"Too many requests. Please slow down.","extensions":{"code":"RATE_LIMITED"}}]}`))
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), clientCtxKey{}, key)))
 	})
+}
+
+type clientCtxKey struct{}
+
+// ClientFromContext returns the client key (IP, or IPv6 /64) the limiter
+// worked out for this request, or "" outside the limiter.
+func ClientFromContext(ctx context.Context) string {
+	k, _ := ctx.Value(clientCtxKey{}).(string)
+	return k
+}
+
+// ContextWithClient sets the client key, for tests.
+func ContextWithClient(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, clientCtxKey{}, key)
 }
