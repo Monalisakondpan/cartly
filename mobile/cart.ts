@@ -60,3 +60,40 @@ export function cartTotalCents(cart: CartItem[]): number {
 export function formatMoney(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`
 }
+
+/** Current price, stock and name of a product in the cart, from the server. */
+export type FreshProduct = { id: string; name: string; price: number; stockQuantity: number }
+
+/**
+ * Brings a saved cart up to date with the store: new prices, products that
+ * are no longer for sale or sold out removed, quantities capped at stock.
+ * notes says what changed, so the customer sees it before paying.
+ */
+export function reconcileCart(items: CartItem[], fresh: FreshProduct[]): { items: CartItem[]; notes: string[] } {
+  const byId = new Map(fresh.map((p) => [p.id, p]))
+  const notes: string[] = []
+  const out: CartItem[] = []
+  for (const item of items) {
+    const p = byId.get(item.id)
+    if (!p) {
+      notes.push(`${item.name} is no longer for sale and was removed from your cart.`)
+      continue
+    }
+    if (p.stockQuantity < 1) {
+      notes.push(`${p.name} is sold out and was removed from your cart.`)
+      continue
+    }
+    let quantity = item.quantity
+    if (quantity > p.stockQuantity) {
+      quantity = p.stockQuantity
+      notes.push(`Only ${p.stockQuantity} of ${p.name} left: your quantity was lowered to ${quantity}.`)
+    }
+    const oldCents = Math.round(item.price * 100)
+    const newCents = Math.round(p.price * 100)
+    if (oldCents !== newCents) {
+      notes.push(`The price of ${p.name} changed from ${formatMoney(oldCents)} to ${formatMoney(newCents)}.`)
+    }
+    out.push({ ...item, name: p.name, price: p.price, quantity, stock: p.stockQuantity })
+  }
+  return { items: out, notes }
+}

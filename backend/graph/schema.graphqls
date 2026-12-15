@@ -13,6 +13,8 @@ type Product {
 }
 type Query {
   products(storeId: ID!, search: String, categoryId: ID, limit: Int, offset: Int): [Product!]!
+  "Current price and stock of the products in a cart (at most 50). Products no longer for sale are left out."
+  cartProducts(storeSlug: String!, ids: [ID!]!): [Product!]!
 }
 input NewProduct {
   storeId: ID!
@@ -192,6 +194,11 @@ input NewOrder {
   idempotencyKey: String
   "Where to deliver the order. Required: without it the seller can't ship."
   shipping: ShippingAddressInput!
+  """
+  The total the customer was shown. If prices changed since then the order
+  is refused (CONFLICT), so nobody is charged a price they didn't see.
+  """
+  expectedTotal: Float
 }
 input ShippingAddressInput {
   fullName: String!

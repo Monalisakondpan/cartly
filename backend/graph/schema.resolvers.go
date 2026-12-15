@@ -527,6 +527,10 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 		lineItems = append(lineItems, lineItem{productID: item.ProductID, quantity: item.Quantity, price: price})
 	}
 
+	if err := checkExpectedTotal(input.ExpectedTotal, total); err != nil {
+		return nil, err // the deferred rollback puts the stock back
+	}
+
 	var order model.Order
 	err = tx.QueryRow(ctx,
 		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key,
@@ -1006,6 +1010,11 @@ func (r *queryResolver) Products(ctx context.Context, storeID string, search *st
 	return products, nil
 }
 
+// CartProducts is the resolver for the cartProducts field.
+func (r *queryResolver) CartProducts(ctx context.Context, storeSlug string, ids []string) ([]*model.Product, error) {
+	return r.cartProducts(ctx, storeSlug, ids)
+}
+
 // MyStore is the resolver for the myStore field.
 func (r *queryResolver) MyStore(ctx context.Context) (*model.Store, error) {
 	user := auth.GetUserFromContext(ctx)
@@ -1050,7 +1059,7 @@ func (r *queryResolver) Categories(ctx context.Context, storeID string) ([]*mode
 func (r *queryResolver) StoreBySlug(ctx context.Context, slug string) (*model.Store, error) {
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND ` + ownerNotSuspended,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND `+ownerNotSuspended,
 		slug,
 	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
@@ -1232,7 +1241,7 @@ func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32)
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND ` + ownerNotSuspended + ` ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND `+ownerNotSuspended+` ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {

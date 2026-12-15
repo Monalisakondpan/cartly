@@ -7,9 +7,10 @@ vi.mock('./SessionIndicator', () => ({ default: () => null }))
 vi.mock('@apollo/client/react', () => ({
   useMutation: vi.fn(),
   useApolloClient: vi.fn(),
+  useQuery: vi.fn(),
 }))
 
-import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import Checkout from './Checkout'
 import { fake, operationName } from './test/fakes'
 import type { DocumentNode } from 'graphql'
@@ -49,6 +50,26 @@ describe('Checkout', () => {
     }))
     vi.mocked(useApolloClient).mockReturnValue(fake({ query }))
     query.mockResolvedValue({ data: { storeBySlug: { id: '42' } } })
+    // The store's current prices match the cart unless a test says otherwise.
+    const currentPrices = [{ id: '5', name: 'Mug', price: 19.99, stockQuantity: 10 }]
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { cartProducts: currentPrices }, refetch: vi.fn() }))
+  })
+
+  it('shows the current price before paying and sends the total the customer saw', async () => {
+    const currentPrices = [{ id: '5', name: 'Mug', price: 21, stockQuantity: 2 }]
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { cartProducts: currentPrices }, refetch: vi.fn() }))
+    createOrder.mockResolvedValue({ data: { createOrder: { id: '101', status: 'pending', total: 42 } } })
+    renderCheckout()
+
+    expect(screen.getByRole('status')).toHaveTextContent('The price of Mug changed from $19.99 to $21.00.')
+    expect(screen.getByRole('status')).toHaveTextContent('Only 2 of Mug left')
+    expect(screen.getAllByText('$42.00')).toHaveLength(2)
+    expect(JSON.parse(localStorage.getItem('cart_demo')!)[0]).toMatchObject({ price: 21, quantity: 2 })
+
+    await fillAddress()
+    await userEvent.click(screen.getByText('Place Order'))
+    await waitFor(() => expect(createOrder).toHaveBeenCalled())
+    expect(createOrder.mock.calls[0][0].variables.expectedTotal).toBe(42)
   })
 
   it('places the order with the cart items and the store from the URL', async () => {

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
@@ -19,7 +19,7 @@ import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 import { imageUri } from '../../../config'
-import { type CartItem, cartTotalCents, formatMoney, parseCart } from '../../../cart'
+import { type CartItem, type FreshProduct, cartTotalCents, formatMoney, parseCart, reconcileCart } from '../../../cart'
 import { ShippingFields } from '../../../components/delivery'
 import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from '../../../shipping'
 
@@ -51,14 +51,30 @@ const STORE_ID_QUERY = gql`
   }
 `
 
+// The store's current prices for what is in the cart, so the total shown is
+// the total charged.
+const CART_PRICES_QUERY = gql`
+  query CartPrices($slug: String!, $ids: [ID!]!) {
+    cartProducts(storeSlug: $slug, ids: $ids) {
+      id
+      name
+      price
+      stockQuantity
+    }
+  }
+`
+
 const CREATE_ORDER_MUTATION = gql`
   mutation CreateOrder(
     $storeId: ID!
     $items: [OrderItemInput!]!
     $idempotencyKey: String
     $shipping: ShippingAddressInput!
+    $expectedTotal: Float
   ) {
-    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping }) {
+    createOrder(
+      input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping, expectedTotal: $expectedTotal }
+    ) {
       id
       status
       total
@@ -98,6 +114,27 @@ export default function CheckoutScreen() {
   const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
   const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
+
+  // Check the cart against the store's current prices and stock, and say
+  // what changed, so the total shown is the total charged.
+  const ids = items.map((i) => i.id)
+  const prices = useQuery<{ cartProducts: FreshProduct[] }>(CART_PRICES_QUERY, {
+    variables: { slug, ids },
+    skip: !slug || ids.length === 0,
+    fetchPolicy: 'network-only',
+  })
+  const [priceNotes, setPriceNotes] = useState<string[]>([])
+  const [checkedPrices, setCheckedPrices] = useState<FreshProduct[] | undefined>(undefined)
+  const fresh = prices.data?.cartProducts
+  if (fresh && fresh !== checkedPrices) {
+    setCheckedPrices(fresh)
+    const result = reconcileCart(items, fresh)
+    if (result.notes.length > 0) {
+      setPriceNotes(result.notes)
+      setItems(result.items)
+      AsyncStorage.setItem(cartKey, JSON.stringify(result.items))
+    }
+  }
 
   const totalCents = cartTotalCents(items)
 
@@ -151,6 +188,7 @@ export default function CheckoutScreen() {
           items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
           idempotencyKey,
           shipping: cleanAddress(shipping),
+          expectedTotal: totalCents / 100,
         },
         context: { headers: { authorization: `Bearer ${customerToken}` } },
       })
@@ -159,6 +197,8 @@ export default function CheckoutScreen() {
       await clearOrderKey(slug)
     } catch (err: any) {
       setErrorMsg(err.message)
+      // Prices or stock may have changed: show the cart as it is now.
+      prices.refetch?.()
     } finally {
       placing.current = false
     }
@@ -188,6 +228,14 @@ export default function CheckoutScreen() {
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          {priceNotes.length > 0 && (
+            <View style={styles.noticeCard} accessibilityRole="alert">
+              <Text style={styles.noticeTitle}>Your cart was updated</Text>
+              {priceNotes.map((n) => (
+                <Text key={n} style={styles.noticeText}>• {n}</Text>
+              ))}
+            </View>
+          )}
           <View style={styles.summaryCard}>
             <Text style={styles.summaryTitle}>Order Summary</Text>
             {items.map((item) => (
@@ -287,6 +335,9 @@ export default function CheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  noticeCard: { backgroundColor: '#FFF7ED', borderColor: '#B45309', borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 12 },
+  noticeTitle: { color: '#7C2D12', fontWeight: '700', marginBottom: 4 },
+  noticeText: { color: '#7C2D12', fontSize: 13, marginTop: 2 },
   wrapper: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     backgroundColor: '#111111',

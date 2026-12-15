@@ -107,6 +107,9 @@ type NewOrder struct {
 	IdempotencyKey *string           `json:"idempotencyKey,omitempty"`
 	// Where to deliver the order. Required: without it the seller can't ship.
 	Shipping *ShippingAddressInput `json:"shipping"`
+	// The total the customer was shown. If prices changed since then the order
+	// is refused (CONFLICT), so nobody is charged a price they didn't see.
+	ExpectedTotal *float64 `json:"expectedTotal,omitempty"`
 }
 
 type NewProduct struct {

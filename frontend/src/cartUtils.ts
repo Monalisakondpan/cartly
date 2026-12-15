@@ -128,3 +128,38 @@ export function stockError(text: string): string | null {
   if (Number(text) > 1_000_000) return 'Stock must be at most 1,000,000'
   return null
 }
+
+/** Current price, stock and name of a product in the cart, from the server. */
+export type FreshProduct = { id: string; name: string; price: number; stockQuantity: number }
+
+/**
+ * Brings a saved cart up to date with the store: new prices, products that
+ * are no longer for sale or sold out removed, quantities capped at stock.
+ * notes says what changed, so the customer sees it before paying.
+ */
+export function reconcileCart(items: CartItem[], fresh: FreshProduct[]): { items: CartItem[]; notes: string[] } {
+  const byId = new Map(fresh.map((p) => [p.id, p]))
+  const notes: string[] = []
+  const out: CartItem[] = []
+  for (const item of items) {
+    const p = byId.get(item.id)
+    if (!p) {
+      notes.push(`${item.name} is no longer for sale and was removed from your cart.`)
+      continue
+    }
+    if (p.stockQuantity < 1) {
+      notes.push(`${p.name} is sold out and was removed from your cart.`)
+      continue
+    }
+    let quantity = item.quantity
+    if (quantity > p.stockQuantity) {
+      quantity = p.stockQuantity
+      notes.push(`Only ${p.stockQuantity} of ${p.name} left: your quantity was lowered to ${quantity}.`)
+    }
+    if (toCents(p.price) !== toCents(item.price)) {
+      notes.push(`The price of ${p.name} changed from $${formatMoney(toCents(item.price))} to $${formatMoney(toCents(p.price))}.`)
+    }
+    out.push({ ...item, name: p.name, price: p.price, quantity })
+  }
+  return { items: out, notes }
+}
