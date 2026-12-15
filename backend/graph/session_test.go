@@ -73,7 +73,9 @@ func TestRefresh_ReuseRevokesAllSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An attacker replays the old copy: rejected as reuse...
+	// An attacker replays the old copy after the short grace period for
+	// simultaneous refreshes: rejected as reuse...
+	expireGrace(t, r)
 	if _, err := mr.RefreshToken(context.Background(), ptr(stolen), nil); !errors.Is(err, auth.ErrRefreshTokenReuse) {
 		t.Fatalf("want reuse error, got %v", err)
 	}
@@ -83,28 +85,62 @@ func TestRefresh_ReuseRevokesAllSessions(t *testing.T) {
 	}
 }
 
-func TestRefresh_ConcurrentUseSucceedsOnlyOnce(t *testing.T) {
+// expireGrace moves every rotation back past the reuse grace period.
+func expireGrace(t *testing.T, r *Resolver) {
+	t.Helper()
+	if _, err := r.DB.Exec(context.Background(),
+		`UPDATE refresh_tokens SET rotated_at = rotated_at - INTERVAL '1 hour' WHERE rotated_at IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two browser tabs refreshing at the same moment send the same token. That
+// must not look like theft and log the user out everywhere.
+func TestRefresh_SimultaneousRefreshesKeepTheSession(t *testing.T) {
 	r := setupTestResolver(t)
 	mr := &mutationResolver{r}
 	_, tok := newOwnerSession(t, r, "sess-race@example.com")
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
-	successes := 0
+	fresh := map[string]bool{}
 	for i := 0; i < 5; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := mr.RefreshToken(context.Background(), ptr(tok), nil); err == nil {
-				mu.Lock()
-				successes++
-				mu.Unlock()
+			p, err := mr.RefreshToken(context.Background(), ptr(tok), nil)
+			if err != nil {
+				t.Errorf("simultaneous refresh failed: %v", err)
+				return
 			}
+			mu.Lock()
+			fresh[p.RefreshToken] = true
+			mu.Unlock()
 		}()
 	}
 	wg.Wait()
-	if successes != 1 {
-		t.Fatalf("a refresh token must be usable exactly once, got %d successes", successes)
+	if len(fresh) != 5 {
+		t.Fatalf("each refresh must get its own new token, got %d distinct", len(fresh))
+	}
+	for next := range fresh {
+		if _, err := mr.RefreshToken(context.Background(), ptr(next), nil); err != nil {
+			t.Errorf("a token from a simultaneous refresh must keep working: %v", err)
+		}
+	}
+}
+
+func TestRefresh_LogoutAllRemovesTheGrace(t *testing.T) {
+	r := setupTestResolver(t)
+	mr := &mutationResolver{r}
+	ownerID, tok := newOwnerSession(t, r, "sess-grace-logout@example.com")
+	if _, err := mr.RefreshToken(context.Background(), ptr(tok), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mr.LogoutAllDevices(contextAsOwner(ownerID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mr.RefreshToken(context.Background(), ptr(tok), nil); err == nil {
+		t.Fatal("after logging out of all devices, a just-rotated token must not refresh")
 	}
 }
 

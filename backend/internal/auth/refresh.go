@@ -16,6 +16,13 @@ import (
 // RefreshTokenTTL is how long a refresh token stays valid if it is not used.
 const RefreshTokenTTL = 30 * 24 * time.Hour
 
+// ReuseGrace is how long a just-rotated refresh token may still be used.
+// Two tabs (or a retry after a lost response) refreshing at the same moment
+// send the same token; without a grace period the second request looks
+// like a stolen token and ends every session. A token revoked by logout or
+// by "log out of all devices" gets no grace.
+const ReuseGrace = 30 * time.Second
+
 var (
 	ErrInvalidRefreshToken error = apperr.New(apperr.Unauthenticated, "invalid or expired session, please log in again")
 	// ErrRefreshTokenReuse means an already-used token came back. That only
@@ -63,12 +70,14 @@ func RotateRefreshToken(ctx context.Context, db TxBeginner, rawToken string) (su
 	defer tx.Rollback(ctx)
 
 	var expiresAt time.Time
-	var revoked bool
+	var revoked, inGrace bool
 	err = tx.QueryRow(ctx,
-		`SELECT subject_id, role, expires_at, revoked FROM refresh_tokens
+		`SELECT subject_id, role, expires_at, revoked,
+		        rotated_at IS NOT NULL AND rotated_at > NOW() - make_interval(secs => $2)
+		 FROM refresh_tokens
 		 WHERE token_hash = $1 FOR UPDATE`,
-		hashToken(rawToken),
-	).Scan(&subjectID, &role, &expiresAt, &revoked)
+		hashToken(rawToken), ReuseGrace.Seconds(),
+	).Scan(&subjectID, &role, &expiresAt, &revoked, &inGrace)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", "", ErrInvalidRefreshToken
 	}
@@ -76,7 +85,7 @@ func RotateRefreshToken(ctx context.Context, db TxBeginner, rawToken string) (su
 		return "", "", "", err
 	}
 
-	if revoked {
+	if revoked && !inGrace {
 		if err := RevokeAllRefreshTokens(ctx, tx, subjectID, role); err != nil {
 			return "", "", "", err
 		}
@@ -90,7 +99,8 @@ func RotateRefreshToken(ctx context.Context, db TxBeginner, rawToken string) (su
 	}
 
 	if _, err := tx.Exec(ctx,
-		`UPDATE refresh_tokens SET revoked = true WHERE token_hash = $1`, hashToken(rawToken)); err != nil {
+		`UPDATE refresh_tokens SET revoked = true, rotated_at = COALESCE(rotated_at, NOW())
+		 WHERE token_hash = $1`, hashToken(rawToken)); err != nil {
 		return "", "", "", err
 	}
 	newToken, err = GenerateRefreshToken()
@@ -120,8 +130,9 @@ func RevokeRefreshToken(ctx context.Context, db DBTX, rawToken string) error {
 // the role is part of the match.
 func RevokeAllRefreshTokens(ctx context.Context, db DBTX, subjectID, role string) error {
 	if _, err := db.Exec(ctx,
-		`UPDATE refresh_tokens SET revoked = true
-		 WHERE subject_id = $1 AND role = $2 AND revoked = false`,
+		// rotated_at is cleared too, so no just-rotated token keeps its grace.
+		`UPDATE refresh_tokens SET revoked = true, rotated_at = NULL
+		 WHERE subject_id = $1 AND role = $2 AND (revoked = false OR rotated_at IS NOT NULL)`,
 		subjectID, role); err != nil {
 		return err
 	}
