@@ -20,6 +20,14 @@ services:
       interval: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"] # counters only; nothing to persist
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
   migrate:
     build: ./backend
     entrypoint: ["/app/migrate"]
@@ -37,6 +45,11 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       SMTP_EMAIL: ${SMTP_EMAIL:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      # Shared rate limit (one count for all API servers).
+      REDIS_URL: redis://redis:6379/0
+      # disk (default) or postgres: postgres lets several API servers share
+      # uploaded images and puts them in database backups.
+      UPLOAD_STORAGE: ${UPLOAD_STORAGE:-disk}
     depends_on:
       db:
         condition: service_healthy
@@ -51,6 +64,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
     stop_grace_period: 35s # longer than the server's 30s drain
 
   web:

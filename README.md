@@ -167,6 +167,9 @@ GROQ_API_KEY=               # optional, enables the AI features
 FRONTEND_URL=http://localhost:5173
 APP_ENV=development         # production turns off the playground and introspection
 TRUSTED_PROXIES=             # load balancer IPs/CIDRs allowed to set X-Forwarded-For
+RATE_LIMIT_PER_MINUTE=100   # API requests per client IP per minute
+REDIS_URL=                  # optional, e.g. redis://localhost:6379/0: one rate limit shared by all API servers
+UPLOAD_STORAGE=disk         # disk (one server) or postgres (images shared by all API servers, included in backups)
 SMTP_EMAIL=                 # optional, enables emails (Gmail: use an app password)
 SMTP_PASSWORD=
 SMTP_HOST=smtp.gmail.com    # STARTTLS on SMTP_PORT (default 587)
@@ -247,11 +250,24 @@ A separate **Security** workflow runs on every push, every pull request and once
   GROQ_API_KEY=... go run ./cmd/agenteval -runs 3 -min-precision 0.9 -min-recall 0.8
   ```
 
+## Running more than one API server
+Everything a server remembers between requests is shared, so several copies can run behind a load balancer:
+- **Sessions, login lockouts, AI quotas, idempotency keys** live in Postgres.
+- **Rate limits** live in Redis when `REDIS_URL` is set (Docker Compose sets it): one count per client for all servers. If Redis is unreachable, each server falls back to its own in-memory limit instead of failing requests.
+- **Uploaded images** live in Postgres with `UPLOAD_STORAGE=postgres` (the default `disk` keeps them on one server's disk). The storage sits behind a small interface (`internal/storage/blobs.go`), so an object store such as S3 would be one more implementation.
+- Set `TRUSTED_PROXIES` to the load balancer's addresses so the real client IP is used.
+
+## Backups
+```bash
+bash scripts/backup.sh               # database (+ images on disk) -> ./backups, newest 7 kept
+bash scripts/restore.sh backups/cartly-<date>.dump [backups/uploads-<date>.tar.gz]
+```
+`backup.sh` takes a compressed `pg_dump` of the Docker Compose database (with `UPLOAD_STORAGE=postgres` that includes every image) and, with disk storage, a copy of the uploads volume. `restore.sh` asks for confirmation and restores in one transaction, so a failed restore leaves the database as it was. Schedule `backup.sh` daily (cron or Task Scheduler) and copy `./backups` to another machine or cloud storage; a backup on the same disk is lost with it.
+
 ## Known Limitations (by design)
 - **No payment processing** — order placement is fully functional, but no real payment gateway (e.g., Stripe) is integrated yet.
 - **Single-currency** — no multi-currency support.
 - **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
-- **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis. (The per-account login lockout is stored in Postgres and is shared.)
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
 - **No on-device mobile tests** — the app's logic tests and screen tests render and tap through screens in Node (React Native Testing Library), but nothing drives the app on a real phone or emulator (e.g. Maestro or Detox); the website has real-browser end-to-end tests.
 

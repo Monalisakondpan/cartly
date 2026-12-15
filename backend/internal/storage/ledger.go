@@ -3,8 +3,6 @@ package storage
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -31,7 +29,11 @@ type Ledger interface {
 }
 
 // PGLedger keeps the ledger in the uploads table.
-type PGLedger struct{ DB *pgxpool.Pool }
+type PGLedger struct {
+	DB *pgxpool.Pool
+	// Blobs holds the image files the janitor deletes.
+	Blobs Blobs
+}
 
 // Record stores an upload, or returns ErrQuotaExceeded if it would take the
 // seller over a limit. A per-seller advisory lock makes the check and the
@@ -64,7 +66,7 @@ func (l *PGLedger) Record(ctx context.Context, ownerID, filename string, bytes i
 // never saved to a product. Archived products still use theirs, so order
 // history keeps its pictures. Files not in the ledger (uploaded before it
 // existed) are never touched.
-func (l *PGLedger) Sweep(ctx context.Context, dir string, grace time.Duration) (int, error) {
+func (l *PGLedger) Sweep(ctx context.Context, grace time.Duration) (int, error) {
 	rows, err := l.DB.Query(ctx,
 		`SELECT filename FROM uploads WHERE created_at < NOW() - $1 * INTERVAL '1 second'
 		 ORDER BY created_at LIMIT 500`, grace.Seconds())
@@ -91,7 +93,7 @@ func (l *PGLedger) Sweep(ctx context.Context, dir string, grace time.Duration) (
 		if tag.RowsAffected() == 0 {
 			continue // in use
 		}
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := l.Blobs.Delete(ctx, name); err != nil {
 			log.Error().Err(err).Str("file", name).Msg("upload sweep: could not delete file")
 			continue
 		}
@@ -105,7 +107,7 @@ func (l *PGLedger) RunJanitor(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
-		if n, err := l.Sweep(ctx, uploadDir, UploadGracePeriod); err != nil {
+		if n, err := l.Sweep(ctx, UploadGracePeriod); err != nil {
 			log.Error().Err(err).Msg("upload sweep failed")
 		} else if n > 0 {
 			log.Info().Int("removed", n).Msg("unused uploaded images removed")

@@ -141,10 +141,31 @@ func (l *Limiter) ClientKey(r *http.Request) string {
 }
 
 func (l *Limiter) Middleware(next http.Handler) http.Handler {
+	return middleware(l.ClientKey, func(_ *http.Request, key string) (bool, int) { return l.allow(key) }, next)
+}
+
+// allow reports whether key may make another request, and if not, how many
+// seconds to wait.
+func (l *Limiter) allow(key string) (bool, int) {
+	if l.getVisitor(key).Allow() {
+		return true, 0
+	}
+	return false, int(math.Ceil(1 / float64(l.rps)))
+}
+
+// Middleware rejects requests over the shared limit with 429. Clients are
+// identified as by the in-memory limiter (trusted proxies included).
+func (s *Shared) Middleware(next http.Handler) http.Handler {
+	return middleware(s.fallback.ClientKey, func(r *http.Request, key string) (bool, int) {
+		return s.allow(r.Context(), key)
+	}, next)
+}
+
+func middleware(clientKey func(*http.Request) string, allow func(*http.Request, string) (bool, int), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !l.getVisitor(l.ClientKey(r)).Allow() {
+		if ok, retryAfter := allow(r, clientKey(r)); !ok {
 			w.Header().Set("Content-Type", "application/json")
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(1/float64(l.rps)))))
+			w.Header().Set("Retry-After", strconv.Itoa(max(1, retryAfter)))
 			w.WriteHeader(http.StatusTooManyRequests)
 			w.Write([]byte(`{"errors":[{"message":"Too many requests. Please slow down.","extensions":{"code":"RATE_LIMITED"}}]}`))
 			return

@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -17,7 +15,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const uploadDir = "./uploads"
+// DefaultUploadDir is where DiskBlobs keeps images unless configured otherwise.
+const DefaultUploadDir = "./uploads"
 
 // MaxUploadBytes caps a single image upload at 5 MB.
 const MaxUploadBytes = 5 << 20
@@ -62,7 +61,7 @@ func randomName() (string, error) {
 //     type, so a client cannot choose ".html" or overwrite another file
 //   - with a ledger, every upload is recorded against its seller and
 //     refused once the seller's upload limit is reached
-func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
+func NewUploadHandler(baseURL string, ledger Ledger, blobs Blobs) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -92,61 +91,44 @@ func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
 			return
 		}
 
-		// Sniff the real type from the first 512 bytes.
-		head := make([]byte, 512)
-		n, err := io.ReadFull(file, head)
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) {
+		// Read the whole image (at most MaxUploadBytes+1, to notice anything bigger).
+		data, err := io.ReadAll(io.LimitReader(file, MaxUploadBytes+1))
+		if err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				writeError(w, http.StatusRequestEntityTooLarge, "image must be 5 MB or smaller")
+				return
+			}
 			writeError(w, http.StatusBadRequest, "invalid file upload")
 			return
 		}
-		contentType := http.DetectContentType(head[:n])
+		if len(data) > MaxUploadBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "image must be 5 MB or smaller")
+			return
+		}
+		// Sniff the real type from the file's own first bytes.
+		contentType := http.DetectContentType(data)
 		ext, ok := allowedImageTypes[contentType]
 		if !ok {
 			writeError(w, http.StatusUnsupportedMediaType, "only JPEG, PNG, GIF or WebP images are allowed")
 			return
 		}
 
-		if err := os.MkdirAll(uploadDir, 0o755); err != nil {
-			log.Error().Err(err).Msg("upload: cannot create upload directory")
-			writeError(w, http.StatusInternalServerError, "could not save the image")
-			return
-		}
 		name, err := randomName()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "could not save the image")
 			return
 		}
 		filename := name + ext
-		fullPath := filepath.Join(uploadDir, filename)
-
-		// O_EXCL: never overwrite an existing file.
-		dst, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err != nil {
-			log.Error().Err(err).Msg("upload: cannot create file")
-			writeError(w, http.StatusInternalServerError, "could not save the image")
-			return
-		}
-		_, err = io.Copy(dst, io.MultiReader(strings.NewReader(string(head[:n])), file))
-		closeErr := dst.Close()
-		if err != nil || closeErr != nil {
-			os.Remove(fullPath)
-			var tooBig *http.MaxBytesError
-			if errors.As(err, &tooBig) {
-				writeError(w, http.StatusRequestEntityTooLarge, "image must be 5 MB or smaller")
-				return
-			}
-			log.Error().Err(err).Msg("upload: cannot write file")
+		if err := blobs.Put(r.Context(), filename, contentType, data); err != nil {
+			log.Error().Err(err).Msg("upload: cannot store file")
 			writeError(w, http.StatusInternalServerError, "could not save the image")
 			return
 		}
 
 		if ledger != nil {
-			written := int64(n)
-			if fi, err := os.Stat(fullPath); err == nil {
-				written = fi.Size()
-			}
-			if err := ledger.Record(r.Context(), user.UserID, filename, written); err != nil {
-				os.Remove(fullPath)
+			if err := ledger.Record(r.Context(), user.UserID, filename, int64(len(data))); err != nil {
+				blobs.Delete(r.Context(), filename)
 				if errors.Is(err, ErrQuotaExceeded) {
 					writeError(w, http.StatusInsufficientStorage,
 						"you have reached your image limit; delete products you no longer need and try again")
@@ -158,7 +140,7 @@ func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
 			}
 		}
 
-		log.Info().Str("user_id", user.UserID).Str("file", filename).Str("type", contentType).Int64("bytes", header.Size).Msg("image uploaded")
+		log.Info().Str("user_id", user.UserID).Str("file", filename).Str("type", contentType).Int("bytes", len(data)).Msg("image uploaded")
 		writeJSON(w, http.StatusCreated, map[string]string{"url": baseURL + "/uploads/" + filename})
 	}
 }
@@ -168,17 +150,18 @@ func NewUploadHandler(baseURL string, ledger Ledger) http.HandlerFunc {
 //   - X-Content-Type-Options: nosniff stops browsers guessing a different type
 //   - a sandboxing Content-Security-Policy means that even a file that
 //     slipped through can never run scripts in the site's origin
-func NewFileServer() http.Handler {
-	fs := http.StripPrefix("/uploads/", http.FileServer(http.Dir(uploadDir)))
+//   - only names this server generates are looked up at all
+func NewFileServer(blobs Blobs) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/uploads/" || strings.HasSuffix(r.URL.Path, "/") {
+		name, ok := strings.CutPrefix(r.URL.Path, "/uploads/")
+		if !ok || !uploadedName.MatchString(name) {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
-		fs.ServeHTTP(w, r)
+		blobs.Serve(w, r, name)
 	})
 }
 

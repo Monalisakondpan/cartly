@@ -53,13 +53,13 @@ func uploadRequest(t *testing.T, filename string, content []byte, role string) *
 func doUpload(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	NewUploadHandler("http://api.test", nil).ServeHTTP(rec, req)
+	NewUploadHandler("http://api.test", nil, DiskBlobs{Dir: DefaultUploadDir}).ServeHTTP(rec, req)
 	return rec
 }
 
 func uploadedFiles(t *testing.T) []string {
 	t.Helper()
-	entries, _ := os.ReadDir(uploadDir)
+	entries, _ := os.ReadDir(DefaultUploadDir)
 	var names []string
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -136,7 +136,7 @@ func TestUpload_RejectsOversizedFile(t *testing.T) {
 
 func TestUpload_RejectsGet(t *testing.T) {
 	rec := httptest.NewRecorder()
-	NewUploadHandler("x", nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/upload", nil))
+	NewUploadHandler("x", nil, DiskBlobs{Dir: DefaultUploadDir}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/upload", nil))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("want 405, got %d", rec.Code)
 	}
@@ -144,9 +144,11 @@ func TestUpload_RejectsGet(t *testing.T) {
 
 func TestFileServer_NoListingAndSafeHeaders(t *testing.T) {
 	t.Chdir(t.TempDir())
-	os.MkdirAll(uploadDir, 0o755)
-	os.WriteFile(filepath.Join(uploadDir, "a.png"), pngBytes(t), 0o644)
-	srv := NewFileServer()
+	const img = "0123456789abcdef0123456789abcdef.png"
+	os.MkdirAll(DefaultUploadDir, 0o755)
+	os.WriteFile(filepath.Join(DefaultUploadDir, img), pngBytes(t), 0o644)
+	os.WriteFile(filepath.Join(DefaultUploadDir, "notes.txt"), []byte("x"), 0o644)
+	srv := NewFileServer(DiskBlobs{Dir: DefaultUploadDir})
 
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/", nil))
@@ -155,7 +157,7 @@ func TestFileServer_NoListingAndSafeHeaders(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/a.png", nil))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/"+img, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200 for an existing image, got %d", rec.Code)
 	}
@@ -164,6 +166,20 @@ func TestFileServer_NoListingAndSafeHeaders(t *testing.T) {
 	}
 	if !strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
 		t.Error("missing sandboxing CSP header")
+	}
+}
+
+func TestFileServer_ServesOnlyGeneratedNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	os.MkdirAll(DefaultUploadDir, 0o755)
+	os.WriteFile(filepath.Join(DefaultUploadDir, "notes.txt"), []byte("secret"), 0o644)
+	srv := NewFileServer(DiskBlobs{Dir: DefaultUploadDir})
+	for _, path := range []string{"/uploads/notes.txt", "/uploads/../go.mod", "/uploads/x/0123456789abcdef0123456789abcdef.png"} {
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: want 404, got %d", path, rec.Code)
+		}
 	}
 }
 

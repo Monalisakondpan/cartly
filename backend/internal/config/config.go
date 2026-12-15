@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"strconv"
 	"errors"
 	"fmt"
@@ -44,6 +45,12 @@ type Config struct {
 	// RateLimitPerMinute is how many API requests one client IP may make per
 	// minute (RATE_LIMIT_PER_MINUTE, default 100).
 	RateLimitPerMinute int
+	// UploadStorage is where uploaded images are kept: "disk" (the default,
+	// one server only) or "postgres" (shared by several servers).
+	UploadStorage string
+	// RedisURL, when set (e.g. redis://redis:6379/0), makes the rate limit
+	// shared by every API server instead of counted per server.
+	RedisURL string
 }
 
 // IsProduction reports whether the server runs in production mode.
@@ -103,6 +110,8 @@ func Load() (*Config, error) {
 		FrontendURL:    env("FRONTEND_URL", "http://localhost:5173"),
 		AppEnv:         strings.ToLower(env("APP_ENV", "development")),
 		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+		UploadStorage:  strings.ToLower(env("UPLOAD_STORAGE", "disk")),
+		RedisURL:       env("REDIS_URL", ""),
 	}
 	if n, err := strconv.Atoi(env("RATE_LIMIT_PER_MINUTE", "100")); err == nil && n > 0 {
 		cfg.RateLimitPerMinute = n
@@ -147,6 +156,14 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("DB_SSLMODE %q is not valid; use disable, require, verify-ca or verify-full", c.DBSSLMode))
 	}
 
+	if c.UploadStorage != "" && c.UploadStorage != "disk" && c.UploadStorage != "postgres" {
+		errs = append(errs, fmt.Errorf("UPLOAD_STORAGE %q is not valid; use disk or postgres", c.UploadStorage))
+	}
+	if c.RedisURL != "" {
+		if u, err := url.Parse(c.RedisURL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+			errs = append(errs, errors.New("REDIS_URL must look like redis://host:6379/0 (or rediss:// for TLS)"))
+		}
+	}
 	if c.AppEnv != "development" && c.AppEnv != "production" {
 		errs = append(errs, fmt.Errorf("APP_ENV %q is not valid; use development or production", c.AppEnv))
 	}

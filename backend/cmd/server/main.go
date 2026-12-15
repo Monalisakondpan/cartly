@@ -62,7 +62,12 @@ func run() error {
 	}
 	pool := db.Connect(cfg)
 	defer pool.Close()
-	ledger := &storage.PGLedger{DB: pool}
+	var blobs storage.Blobs = storage.DiskBlobs{Dir: storage.DefaultUploadDir}
+	if cfg.UploadStorage == "postgres" {
+		// Shared by every API server, and included in database backups.
+		blobs = storage.PGBlobs{DB: pool}
+	}
+	ledger := &storage.PGLedger{DB: pool, Blobs: blobs}
 
 	checker := health.New(pool)
 	port := os.Getenv("PORT")
@@ -144,7 +149,19 @@ func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Che
 	})
 
 	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
-	limiter := ratelimit.New(cfg.RequestsPerMinute(), max(20, cfg.RequestsPerMinute()/5), ratelimit.WithTrustedProxies(trusted))
+	local := ratelimit.New(cfg.RequestsPerMinute(), max(20, cfg.RequestsPerMinute()/5), ratelimit.WithTrustedProxies(trusted))
+	var limiter interface {
+		Middleware(http.Handler) http.Handler
+	} = local
+	if cfg.RedisURL != "" {
+		// One shared limit across every API server; this server's own
+		// limiter takes over while Redis is unreachable.
+		shared, err := ratelimit.NewShared(cfg.RedisURL, cfg.RequestsPerMinute(), local)
+		if err != nil {
+			zlog.Fatal().Err(err).Msg("REDIS_URL is not valid") // already checked by config.Load
+		}
+		limiter = shared
+	}
 	authn := auth.Middleware(cfg.JWTSecret, resolver.SessionValid)
 
 	mux := http.NewServeMux()
@@ -154,8 +171,8 @@ func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Che
 	// Refresh cookies get the Secure flag whenever the API is served over HTTPS.
 	cookies := session.Middleware(strings.HasPrefix(cfg.UploadBaseURL, "https://"))
 	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, cookies(authn(srv))))))
-	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL, ledger)))))
-	mux.Handle("/uploads/", storage.NewFileServer())
+	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL, ledger, ledger.Blobs)))))
+	mux.Handle("/uploads/", storage.NewFileServer(ledger.Blobs))
 	mux.HandleFunc("GET /healthz", checker.Live)
 	mux.HandleFunc("GET /readyz", checker.Ready)
 	return mux
