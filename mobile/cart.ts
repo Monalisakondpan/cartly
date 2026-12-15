@@ -58,7 +58,13 @@ export function cartTotalCents(cart: CartItem[]): number {
 }
 
 export function formatMoney(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`
+  return `${(cents / 100).toFixed(2)}`
+}
+
+/** Formats an amount the server sends as a number of dollars (75.9 -> $75.90). */
+export function formatAmount(amount: number | string): string {
+  const n = Number(amount)
+  return Number.isFinite(n) ? formatMoney(Math.round(n * 100)) : '—'
 }
 
 /** Current price, stock and name of a product in the cart, from the server. */

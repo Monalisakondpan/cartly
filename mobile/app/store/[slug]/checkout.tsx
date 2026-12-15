@@ -19,7 +19,7 @@ import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 import { imageUri } from '../../../config'
-import { type CartItem, type FreshProduct, cartTotalCents, formatMoney, parseCart, reconcileCart } from '../../../cart'
+import { type CartItem, type FreshProduct, cartTotalCents, formatAmount, formatMoney, parseCart, reconcileCart } from '../../../cart'
 import { ShippingFields } from '../../../components/delivery'
 import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from '../../../shipping'
 
@@ -209,7 +209,7 @@ export default function CheckoutScreen() {
       <View style={styles.centered}>
         <Text style={styles.successTitle}>Order Placed!</Text>
         <Text style={styles.successText}>Order #{orderResult.id}</Text>
-        <Text style={styles.successText}>Total: ${orderResult.total}</Text>
+        <Text style={styles.successText}>Total: {formatAmount(orderResult.total)}</Text>
         <Text style={styles.successText}>Status: {orderResult.status}</Text>
         <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}` as any)}>
           <Text style={styles.backButtonText}>Back to Store</Text>

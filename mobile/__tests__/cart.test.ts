@@ -1,9 +1,16 @@
 import { describe, it, expect } from 'vitest'
-import { addToCart, cartTotalCents, formatMoney, MAX_QUANTITY, normalizeQuantity, parseCart, reconcileCart } from '../cart'
+import { addToCart, cartTotalCents, formatAmount, formatMoney, MAX_QUANTITY, normalizeQuantity, parseCart, reconcileCart } from '../cart'
 
 const mug = { id: '5', name: 'Mug', price: 19.99, stock: 3 }
 
 describe('cart', () => {
+  it('formats server totals with two decimals', () => {
+    expect(formatAmount(75.9)).toBe('$75.90')
+    expect(formatAmount('12')).toBe('$12.00')
+    expect(formatAmount(0.1 + 0.2)).toBe('$0.30')
+    expect(formatAmount('abc')).toBe('—')
+  })
+
   it('turns typed quantities into whole numbers from 1 to the limit', () => {
     expect(normalizeQuantity('-5')).toBe(1)
     expect(normalizeQuantity('0')).toBe(1)
