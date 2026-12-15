@@ -8,7 +8,7 @@ export function describeProposal(actionType: string, payload: string): string {
   }
   switch (actionType) {
     case 'RESTOCK_ALERT':
-      return `Add ${Number(p.recommended_add_stock)} units to stock`
+      return `Reorder ${Number(p.recommended_add_stock)} units (update the stock when they arrive)`
     case 'UPDATE_DESCRIPTION':
       return `Set description to: "${String(p.description ?? '')}"`
     case 'PRICE_ADJUSTMENT':
