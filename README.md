@@ -43,7 +43,7 @@ backend/
 ├── cmd/server/      # Entry point: HTTP server with timeouts, graceful shutdown, routes
 ├── cmd/migrate/     # Schema migrations: up, status, baseline
 ├── cmd/agenteval/   # Live LLM evaluation against quality thresholds
-├── graph/           # GraphQL schema, resolvers, agent service
+├── graph/           # GraphQL schema; thin resolvers in schema.resolvers.go call one file per area (auth_service.go, stores_, products_, categories_, orders_, admin_service.go, agent.go, ...)
 ├── migrations/      # Numbered SQL migrations, embedded in the binary
 └── internal/
     ├── ai/          # LLM agent, guardrails, retries, eval scoring
