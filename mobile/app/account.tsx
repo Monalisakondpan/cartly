@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native'
+import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Share } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -35,6 +35,18 @@ const RESEND_VERIFICATION_MUTATION = gql`
   }
 `
 
+const EXPORT_DATA_QUERY = gql`
+  query ExportMyData {
+    exportMyData
+  }
+`
+
+const DELETE_ACCOUNT_MUTATION = gql`
+  mutation DeleteMyAccount($password: String!) {
+    deleteMyAccount(password: $password)
+  }
+`
+
 const ROLES: Role[] = ['owner', 'customer', 'admin']
 const LOGIN_SCREEN: Record<Role, string> = { owner: '/login', customer: '/login', admin: '/admin-login' }
 
@@ -54,6 +66,10 @@ export default function AccountScreen() {
   const [me, setMe] = useState<{ email: string; emailVerified: boolean } | null>(null)
   const [resend, { loading: resending }] = useMutation<{ resendVerificationEmail: boolean }>(RESEND_VERIFICATION_MUTATION)
   const [verifyMsg, setVerifyMsg] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const [deleteAccount, { loading: deleting }] = useMutation<{ deleteMyAccount: boolean }>(DELETE_ACCOUNT_MUTATION)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [dataMsg, setDataMsg] = useState('')
 
   useEffect(() => {
     let active = true
@@ -119,6 +135,53 @@ export default function AccountScreen() {
     } catch (err) {
       setPasswordMsg(errorMessage(err))
     }
+  }
+
+  const shareMyData = async () => {
+    setDataMsg('')
+    setExporting(true)
+    try {
+      const res = await client.query<{ exportMyData: string }>({
+        query: EXPORT_DATA_QUERY,
+        context: await authContext(),
+        fetchPolicy: 'network-only',
+      })
+      if (!res.data) throw new Error('Could not get your data, please try again.')
+      await Share.share({ title: 'My Cartly data', message: res.data.exportMyData })
+    } catch (err) {
+      setDataMsg(errorMessage(err))
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const removeAccount = async () => {
+    setDataMsg('')
+    try {
+      await deleteAccount({ variables: { password: deletePassword }, context: await authContext() })
+      await clearSession(role)
+      Alert.alert('Account deleted', 'Your account has been deleted.')
+      router.replace(LOGIN_SCREEN[role] as any)
+    } catch (err) {
+      setDataMsg(errorMessage(err))
+    }
+  }
+
+  const confirmDeleteAccount = () => {
+    if (deletePassword === '') {
+      setDataMsg('Enter your password to delete your account.')
+      return
+    }
+    Alert.alert(
+      'Delete your account?',
+      role === 'owner'
+        ? 'Your store closes, its unshipped orders are cancelled, and this cannot be undone.'
+        : 'Your personal details are removed and this cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete account', style: 'destructive', onPress: removeAccount },
+      ],
+    )
   }
 
   const confirmLogoutAll = () => {
@@ -208,6 +271,34 @@ export default function AccountScreen() {
           </TouchableOpacity>
         </View>
 
+        {role !== 'admin' && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Your data</Text>
+            <Text style={styles.muted}>Get a copy of everything Cartly keeps about your account, or delete the account.</Text>
+            <TouchableOpacity style={styles.secondaryButton} onPress={shareMyData} disabled={exporting} accessibilityRole="button">
+              {exporting ? <ActivityIndicator color="#FF6600" /> : <Text style={styles.secondaryButtonText}>Share my data</Text>}
+            </TouchableOpacity>
+            <TextInput
+              style={[styles.input, { marginTop: 16 }]}
+              placeholder="Your password"
+              accessibilityLabel="Your password"
+              placeholderTextColor="#9a9a9a"
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+            <TouchableOpacity style={styles.dangerButton} onPress={confirmDeleteAccount} disabled={deleting} accessibilityRole="button">
+              {deleting ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryButtonText}>Delete my account</Text>}
+            </TouchableOpacity>
+            {dataMsg ? (
+              <Text style={[styles.errorText, { marginTop: 10 }]} accessibilityRole="alert">
+                {dataMsg}
+              </Text>
+            ) : null}
+          </View>
+        )}
+
         {error ? (
           <Text style={styles.errorText} accessibilityRole="alert">
             {error}
@@ -241,4 +332,5 @@ const styles = StyleSheet.create({
   secondaryButton: { borderWidth: 1, borderColor: '#FF6600', borderRadius: 8, padding: 14, alignItems: 'center' },
   secondaryButtonText: { color: '#FF6600', fontWeight: '700' },
   errorText: { color: '#DC2626', textAlign: 'center' },
+  dangerButton: { backgroundColor: '#DC2626', borderRadius: 8, padding: 14, alignItems: 'center' },
 })

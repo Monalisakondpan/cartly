@@ -990,6 +990,11 @@ func (r *mutationResolver) ResendVerificationEmail(ctx context.Context) (bool, e
 	return r.resendVerificationEmail(ctx)
 }
 
+// DeleteMyAccount is the resolver for the deleteMyAccount field.
+func (r *mutationResolver) DeleteMyAccount(ctx context.Context, password string) (bool, error) {
+	return r.deleteMyAccount(ctx, password)
+}
+
 // AdminSetAccountSuspended is the resolver for the adminSetAccountSuspended field.
 func (r *mutationResolver) AdminSetAccountSuspended(ctx context.Context, role string, id string, suspended bool) (bool, error) {
 	return r.setAccountSuspended(ctx, role, id, suspended)
@@ -1305,6 +1310,11 @@ func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32)
 		stores = append(stores, &s)
 	}
 	return stores, nil
+}
+
+// ExportMyData is the resolver for the exportMyData field.
+func (r *queryResolver) ExportMyData(ctx context.Context) (string, error) {
+	return r.exportMyData(ctx)
 }
 
 // Me is the resolver for the me field.

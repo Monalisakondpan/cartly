@@ -330,6 +330,12 @@ extend type Mutation {
   verifyEmail(token: String!): Boolean!
   "Sends a new confirmation link to the logged-in seller or customer (once a minute)."
   resendVerificationEmail: Boolean!
+  """
+  Deletes the logged-in seller or customer account after checking the password.
+  A seller's open store is closed first. A customer's past orders stay for the
+  sellers' records, without the customer's name, phone or street address.
+  """
+  deleteMyAccount(password: String!): Boolean!
 }
 
 type CurrentUser {
@@ -342,6 +348,8 @@ type CurrentUser {
 }
 
 extend type Query {
+  "Everything Cartly holds about the logged-in seller or customer, as a JSON document."
+  exportMyData: String!
   me: CurrentUser
 }
 
