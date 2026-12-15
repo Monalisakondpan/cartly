@@ -1,0 +1,11 @@
+# Example Prometheus setup for Cartly. Run Prometheus on the same Docker
+# network as the API (the metrics port is not published to the host):
+#   docker run --network cartly_default -v ./monitoring:/etc/prometheus prom/prometheus
+global:
+  scrape_interval: 15s
+rule_files:
+  - alerts.yml
+scrape_configs:
+  - job_name: cartly-api
+    static_configs:
+      - targets: ["api:9090"]

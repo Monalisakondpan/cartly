@@ -20,6 +20,7 @@ import (
 	"cartly/backend/internal/db"
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/health"
+	"cartly/backend/internal/metrics"
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
 	"cartly/backend/internal/requestid"
@@ -80,9 +81,11 @@ func run() error {
 		port = defaultPort
 	}
 
+	reg := metrics.New()
+	reg.WatchPool(pool)
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           requestid.Middleware(newRouter(cfg, ledger, checker, mailer)),
+		Handler:           requestid.Middleware(reg.Middleware(newRouter(cfg, ledger, checker, mailer))),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -98,6 +101,21 @@ func run() error {
 	go ledger.RunJanitor(ctx, time.Hour)
 	// Deletes expired sessions and reset/verification links, once an hour.
 	go cleanup.Run(ctx, pool, time.Hour)
+
+	if cfg.MetricsAddr != "" {
+		// Prometheus scrapes this; it is a separate address so it is never
+		// reachable through the public API port.
+		metricsMux := http.NewServeMux()
+		metricsMux.Handle("GET /metrics", reg.Handler())
+		metricsServer := &http.Server{Addr: cfg.MetricsAddr, Handler: metricsMux, ReadHeaderTimeout: readHeaderTimeout}
+		go func() {
+			zlog.Info().Str("addr", cfg.MetricsAddr).Msg("serving metrics at /metrics")
+			if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				zlog.Error().Err(err).Msg("metrics server stopped")
+			}
+		}()
+		defer metricsServer.Close()
+	}
 
 	serverErr := make(chan error, 1)
 	go func() {

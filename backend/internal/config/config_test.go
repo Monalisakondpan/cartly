@@ -146,3 +146,23 @@ func TestLoad_UploadStorageAndRedis(t *testing.T) {
 		}
 	}
 }
+
+func TestLoad_MetricsAddr(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DB_HOST", "db")
+	t.Setenv("DB_USER", "postgres")
+	t.Setenv("DB_NAME", "cartly")
+	t.Setenv("JWT_SECRET", goodSecret)
+	for _, good := range []string{"", ":9090", "127.0.0.1:9090"} {
+		t.Setenv("METRICS_ADDR", good)
+		if cfg, err := Load(); err != nil || cfg.MetricsAddr != good {
+			t.Errorf("METRICS_ADDR=%q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"9090", "metrics", "http://x:9090"} {
+		t.Setenv("METRICS_ADDR", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("METRICS_ADDR=%q must be refused", bad)
+		}
+	}
+}

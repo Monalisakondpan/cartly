@@ -171,6 +171,7 @@ APP_ENV=development         # production turns off the playground and introspect
 TRUSTED_PROXIES=             # load balancer IPs/CIDRs allowed to set X-Forwarded-For
 RATE_LIMIT_PER_MINUTE=100   # API requests per client IP per minute
 REDIS_URL=                  # optional, e.g. redis://localhost:6379/0: one rate limit shared by all API servers
+METRICS_ADDR=               # optional, e.g. :9090: Prometheus metrics at /metrics on a separate, internal port
 UPLOAD_STORAGE=disk         # disk (one server) or postgres (images shared by all API servers, included in backups)
 SMTP_EMAIL=                 # optional, enables emails (Gmail: use an app password)
 SMTP_PASSWORD=
@@ -258,6 +259,15 @@ Everything a server remembers between requests is shared, so several copies can 
 - **Rate limits** live in Redis when `REDIS_URL` is set (Docker Compose sets it): one count per client for all servers. If Redis is unreachable, each server falls back to its own in-memory limit instead of failing requests.
 - **Uploaded images** live in Postgres with `UPLOAD_STORAGE=postgres` (the default `disk` keeps them on one server's disk). The storage sits behind a small interface (`internal/storage/blobs.go`), so an object store such as S3 would be one more implementation.
 - Set `TRUSTED_PROXIES` to the load balancer's addresses so the real client IP is used.
+
+## Monitoring
+
+With `METRICS_ADDR` set (Docker Compose uses `:9090`), the API serves Prometheus metrics at `/metrics` on that separate port, which is never published on the public API port:
+
+- `cartly_http_requests_total{route,code}` and `cartly_http_request_duration_seconds{route}`: traffic, error rate and latency per route (routes are a fixed list, so URLs can't create endless series)
+- `cartly_http_requests_in_flight`, database pool gauges (`cartly_db_connections_in_use`, `_idle`, `_max`, `cartly_db_connection_waits_total`), plus Go runtime and process stats
+
+[monitoring/prometheus.yml](monitoring/prometheus.yml) is a ready scrape config and [monitoring/alerts.yml](monitoring/alerts.yml) has five alerts (API down, over 5% server errors, slow requests, a flood of rate-limited requests, database pool exhausted), checked with `promtool`. Every log line already carries the request ID, so an alert can be traced to the requests behind it.
 
 ## Backups
 ```bash

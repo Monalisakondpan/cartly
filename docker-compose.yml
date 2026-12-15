@@ -47,6 +47,8 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       # Shared rate limit (one count for all API servers).
       REDIS_URL: redis://redis:6379/0
+      # Prometheus metrics on the internal network only (not published).
+      METRICS_ADDR: ":9090"
       # disk (default) or postgres: postgres lets several API servers share
       # uploaded images and puts them in database backups.
       UPLOAD_STORAGE: ${UPLOAD_STORAGE:-disk}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"errors"
 	"fmt"
+	"net"
 	"log"
 	"net/netip"
 	"os"
@@ -51,6 +52,9 @@ type Config struct {
 	// RedisURL, when set (e.g. redis://redis:6379/0), makes the rate limit
 	// shared by every API server instead of counted per server.
 	RedisURL string
+	// MetricsAddr, when set (e.g. :9090), serves Prometheus metrics at
+	// /metrics on that address. Keep it off the public internet.
+	MetricsAddr string
 }
 
 // IsProduction reports whether the server runs in production mode.
@@ -112,6 +116,7 @@ func Load() (*Config, error) {
 		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
 		UploadStorage:  strings.ToLower(env("UPLOAD_STORAGE", "disk")),
 		RedisURL:       env("REDIS_URL", ""),
+		MetricsAddr:    env("METRICS_ADDR", ""),
 	}
 	if n, err := strconv.Atoi(env("RATE_LIMIT_PER_MINUTE", "100")); err == nil && n > 0 {
 		cfg.RateLimitPerMinute = n
@@ -162,6 +167,11 @@ func (c *Config) Validate() error {
 	if c.RedisURL != "" {
 		if u, err := url.Parse(c.RedisURL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
 			errs = append(errs, errors.New("REDIS_URL must look like redis://host:6379/0 (or rediss:// for TLS)"))
+		}
+	}
+	if c.MetricsAddr != "" {
+		if _, port, err := net.SplitHostPort(c.MetricsAddr); err != nil || port == "" {
+			errs = append(errs, fmt.Errorf("METRICS_ADDR %q must look like :9090 or 127.0.0.1:9090", c.MetricsAddr))
 		}
 	}
 	if c.AppEnv != "development" && c.AppEnv != "production" {
