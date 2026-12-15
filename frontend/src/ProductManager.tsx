@@ -4,7 +4,7 @@ import type { FormEvent, ChangeEvent } from 'react'
 import { useQuery, useMutation } from '@apollo/client/react'
 import { gql as gqlCore } from '@apollo/client'
 
-import { priceError, stockError } from './cartUtils'
+import { priceError, stockError, formatPrice } from './cartUtils'
 import { slugInputProps, slugify } from './utils/validation'
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
@@ -671,7 +671,7 @@ function ProductManager({ storeId }: ProductManagerProps) {
                   {product.name}
                 </strong>
                 <div style={{ fontSize: '14px', color: 'var(--color-muted)' }}>
-                  ${product.price} · Stock: {product.stockQuantity}
+                  ${formatPrice(product.price)} · Stock: {product.stockQuantity}
                   {product.suggestedPackage && ` · 📦 ${product.suggestedPackage}`}
                 </div>
               </div>

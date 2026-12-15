@@ -5,6 +5,7 @@ import type { Order } from './apiTypes'
 import Pager from './Pager'
 import { DeliveryDetails } from './ShippingForm'
 import { PAGE_SIZE, splitPage } from './pagination'
+import { formatPrice } from './cartUtils'
 
 const MY_ORDERS_QUERY = gql`
   query MyOrders($limit: Int, $offset: Int) {
@@ -143,7 +144,7 @@ function OrderList() {
               }}
             >
               <span>Total</span>
-              <span>${order.total}</span>
+              <span>${formatPrice(order.total)}</span>
             </div>
           </div>
         ))

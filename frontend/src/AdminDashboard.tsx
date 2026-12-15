@@ -7,6 +7,7 @@ import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import Pager from './Pager'
 import { PAGE_SIZE, splitPage } from './pagination'
+import { formatPrice } from './cartUtils'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData($limit: Int, $storesOffset: Int, $ownersOffset: Int, $customersOffset: Int, $ordersOffset: Int) {
@@ -375,7 +376,7 @@ function AdminDashboard({ onLogout }: AdminDashboardProps) {
                       </div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontWeight: 700 }}>${order.total}</div>
+                      <div style={{ fontWeight: 700 }}>${formatPrice(order.total)}</div>
                       <span className="tag">{order.status}</span>
                     </div>
                   </div>

@@ -74,7 +74,7 @@ function ExploreStores() {
         {loading ? (
           <p>Loading stores...</p>
         ) : error ? (
-          <p style={{ color: 'var(--color-error)' }}>Error: {error.message}</p>
+          <p role="alert" style={{ color: 'var(--color-error)' }}>Error: {error.message}</p>
         ) : stores.length === 0 && page === 0 ? (
           <p style={{ color: 'var(--color-muted)' }}>No stores yet. Check back soon!</p>
         ) : (

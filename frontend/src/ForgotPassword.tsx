@@ -92,7 +92,7 @@ function ForgotPassword() {
               {loading ? 'Sending...' : 'Send Reset Link'}
             </button>
             {error && (
-              <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+              <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                 {error.message}
               </p>
             )}

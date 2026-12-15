@@ -104,6 +104,12 @@ export function cartTotalCents(items: CartItem[]): number {
   return items.reduce((sum, i) => sum + toCents(i.price) * i.quantity, 0)
 }
 
+/** A price or total from the API (number or decimal string) as "12.50". */
+export function formatPrice(value: number | string): string {
+  const n = Number(value)
+  return Number.isFinite(n) ? n.toFixed(2) : String(value)
+}
+
 export function formatMoney(cents: number): string {
   return (cents / 100).toFixed(2)
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { addToCart, cartCount as countCart } from './cartUtils'
+import { addToCart, cartCount as countCart, formatPrice } from './cartUtils'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
@@ -183,7 +183,7 @@ function ProductDetail() {
                 marginBottom: '16px',
               }}
             >
-              ${product.price}
+              ${formatPrice(product.price)}
             </p>
             {product.description && (
               <p style={{ color: 'var(--color-muted)', marginBottom: '20px' }}>

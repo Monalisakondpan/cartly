@@ -182,7 +182,7 @@ function Login({ onLoginSuccess }: LoginProps) {
               {loading || loadingCustomer ? 'Logging in...' : 'Login'}
             </button>
             {(error || customerError) && (
-              <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+              <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                 {(error || customerError)?.message}
               </p>
             )}

@@ -328,12 +328,12 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </button>
 
                 {validationError && (
-                  <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+                  <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                     {validationError}
                   </p>
                 )}
                 {registerError && (
-                  <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+                  <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                     {registerError.message}
                   </p>
                 )}
@@ -427,12 +427,12 @@ function Register({ onLoginSuccess }: RegisterProps) {
                 </button>
 
                 {validationError && (
-                  <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+                  <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                     {validationError}
                   </p>
                 )}
                 {registerCustomerError && (
-                  <p style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
+                  <p role="alert" style={{ color: 'var(--color-error)', marginTop: '10px', fontSize: '14px' }}>
                     {registerCustomerError.message}
                   </p>
                 )}

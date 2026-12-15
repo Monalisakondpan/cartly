@@ -74,6 +74,17 @@ function StoreDashboard() {
   }
 
   if (loading) return <p>Loading store...</p>
+  // Without this, a failed load looked like "no store yet" and offered to create one.
+  if (error && !store) {
+    return (
+      <div className="card">
+        <p role="alert" style={{ color: 'var(--color-error)' }}>
+          Could not load your store: {error.message}
+        </p>
+        <button onClick={() => refetch()}>Try again</button>
+      </div>
+    )
+  }
   if (error) return <p style={{ color: 'red' }}>Error: {error.message}</p>
 
   const handleCreate = async (e: FormEvent) => {
@@ -103,9 +114,13 @@ function StoreDashboard() {
       'Close your store? It and its products disappear from Cartly and can\'t be reopened. Orders that haven\'t shipped are cancelled; all orders stay in your customers\' history. You keep your account and can open a new store.'
     )
     if (!confirmed) return
-
-    await deleteStore()
-    navigate('/')
+    setFormError('')
+    try {
+      await deleteStore()
+      navigate('/')
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not close the store')
+    }
   }
 
   if (!store) {
