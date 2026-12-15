@@ -35,9 +35,9 @@ func (r *Resolver) createStore(ctx context.Context, input model.NewStore) (*mode
 	err := r.DB.QueryRow(ctx,
 		`INSERT INTO stores (user_id, name, slug, description)
 		 VALUES ($1, $2, $3, $4)
-		 RETURNING id, user_id, name, slug, description`,
+		 RETURNING id, name, slug, description`,
 		user.UserID, input.Name, input.Slug, input.Description,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
+	).Scan(&store.ID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
 		return nil, err
 	}
@@ -70,9 +70,9 @@ func (r *Resolver) updateStore(ctx context.Context, input model.UpdateStoreInput
 		     slug = COALESCE($2, slug),
 		     description = COALESCE($3, description)
 		 WHERE user_id = $4
-		 RETURNING id, user_id, name, slug, description`,
+		 RETURNING id, name, slug, description`,
 		input.Name, input.Slug, input.Description, user.UserID,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
+	).Scan(&store.ID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
 		return nil, apperr.New(apperr.NotFound, "store not found or update failed")
 	}
@@ -121,9 +121,9 @@ func (r *Resolver) myStore(ctx context.Context) (*model.Store, error) {
 
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE user_id = $1`,
+		`SELECT id, name, slug, description FROM stores WHERE user_id = $1`,
 		user.UserID,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
+	).Scan(&store.ID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
 		return nil, nil
 	}
@@ -133,9 +133,9 @@ func (r *Resolver) myStore(ctx context.Context) (*model.Store, error) {
 func (r *Resolver) storeBySlug(ctx context.Context, slug string) (*model.Store, error) {
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND `+ownerNotSuspended,
+		`SELECT id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND `+ownerNotSuspended,
 		slug,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
+	).Scan(&store.ID, &store.Name, &store.Slug, &store.Description)
 	if err != nil {
 		return nil, nil
 	}
@@ -148,7 +148,7 @@ func (r *Resolver) stores(ctx context.Context, limit *int32, offset *int32) ([]*
 		return nil, err
 	}
 	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND `+ownerNotSuspended+` ORDER BY id LIMIT $1 OFFSET $2`,
+		`SELECT id, name, slug, description FROM stores WHERE closed_at IS NULL AND `+ownerNotSuspended+` ORDER BY id LIMIT $1 OFFSET $2`,
 		l, o,
 	)
 	if err != nil {
@@ -159,7 +159,7 @@ func (r *Resolver) stores(ctx context.Context, limit *int32, offset *int32) ([]*
 	var stores []*model.Store
 	for rows.Next() {
 		var s model.Store
-		if err := rows.Scan(&s.ID, &s.UserID, &s.Name, &s.Slug, &s.Description); err != nil {
+		if err := rows.Scan(&s.ID, &s.Name, &s.Slug, &s.Description); err != nil {
 			return nil, err
 		}
 		stores = append(stores, &s)

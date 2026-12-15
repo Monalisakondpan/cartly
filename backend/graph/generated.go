@@ -247,7 +247,6 @@ type ComplexityRoot struct {
 		ID          func(childComplexity int) int
 		Name        func(childComplexity int) int
 		Slug        func(childComplexity int) int
-		UserID      func(childComplexity int) int
 	}
 
 	StoreWithOwner struct {
@@ -1451,12 +1450,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Store.Slug(childComplexity), true
-	case "Store.userId":
-		if e.ComplexityRoot.Store.UserID == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Store.UserID(childComplexity), true
 
 	case "StoreWithOwner.id":
 		if e.ComplexityRoot.StoreWithOwner.ID == nil {
@@ -1924,8 +1917,6 @@ func (ec *executionContext) childFields_Store(ctx context.Context, field graphql
 	switch field.Name {
 	case "id":
 		return ec.fieldContext_Store_id(ctx, field)
-	case "userId":
-		return ec.fieldContext_Store_userId(ctx, field)
 	case "name":
 		return ec.fieldContext_Store_name(ctx, field)
 	case "slug":
@@ -7261,29 +7252,6 @@ func (ec *executionContext) fieldContext_Store_id(_ context.Context, field graph
 	return graphql.NewScalarFieldContext("Store", field, false, false, errors.New("field of type ID does not have child fields"))
 }
 
-func (ec *executionContext) _Store_userId(ctx context.Context, field graphql.CollectedField, obj *model.Store) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Store_userId(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.UserID, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
-			return ec.marshalNID2string(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Store_userId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("Store", field, false, false, errors.New("field of type ID does not have child fields"))
-}
-
 func (ec *executionContext) _Store_name(ctx context.Context, field graphql.CollectedField, obj *model.Store) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -11119,11 +11087,6 @@ func (ec *executionContext) _Store(ctx context.Context, sel ast.SelectionSet, ob
 			out.Values[i] = graphql.MarshalString("Store")
 		case "id":
 			out.Values[i] = ec._Store_id(ctx, field, obj)
-			if out.Values[i] == graphql.Null {
-				out.Invalids++
-			}
-		case "userId":
-			out.Values[i] = ec._Store_userId(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
