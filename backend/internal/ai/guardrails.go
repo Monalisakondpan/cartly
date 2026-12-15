@@ -3,6 +3,7 @@ package ai
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -152,6 +153,9 @@ func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot, median fl
 			return "invalid payload: expected {\"description\": <string>}"
 		}
 		d := strings.TrimSpace(*pl.Description)
+		if reason := unsafeText(d); reason != "" {
+			return "proposed description " + reason
+		}
 		if len(d) < ShortDescriptionChars {
 			return "proposed description is too short"
 		}
@@ -243,3 +247,24 @@ func DecodeChange(actionType string, payload []byte) (*ProductChange, error) {
 	}
 	return nil, fmt.Errorf("unknown action type %q", actionType)
 }
+
+// unsafeText returns why AI-written product text can't be shown to shoppers,
+// or "". A description that was steered by injected instructions most often
+// tries to add a link, a contact address or markup, so those are refused.
+func unsafeText(s string) string {
+	lower := strings.ToLower(s)
+	switch {
+	case strings.ContainsAny(s, "<>"):
+		return "contains HTML"
+	case strings.Contains(lower, "http://"), strings.Contains(lower, "https://"), strings.Contains(lower, "www."):
+		return "contains a link"
+	case emailLike.MatchString(s):
+		return "contains an email address"
+	case strings.Contains(s, "](") || strings.Contains(s, "```"):
+		return "contains markdown"
+	}
+	return ""
+}
+
+var emailLike = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}`)
+
