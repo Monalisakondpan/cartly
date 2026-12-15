@@ -58,6 +58,9 @@ type Sender struct {
 	backoff  time.Duration
 	timeout  time.Duration
 	slots    chan struct{}
+	// capture, when set, receives each message instead of a real send
+	// (tests only; see NewCapturingSender).
+	capture func(to string, msg Message)
 }
 
 func NewSender(cfg Config) *Sender {
@@ -97,6 +100,10 @@ func (s *Sender) Send(ctx context.Context, to string, msg Message) error {
 	}
 	if err := ValidAddress(to); err != nil {
 		return err
+	}
+	if s.capture != nil {
+		s.capture(to, msg)
+		return nil
 	}
 	raw, err := build(s.cfg.Username, to, msg)
 	if err != nil {
@@ -247,4 +254,13 @@ func smtpSend(ctx context.Context, cfg Config, to string, raw []byte) error {
 // case, so Ann@Example.com and ann@example.com are the same account.
 func Normalize(addr string) string {
 	return strings.ToLower(strings.TrimSpace(addr))
+}
+
+// NewCapturingSender returns a Sender that hands every message to capture
+// instead of sending it. Tests use it to read links the server emails.
+func NewCapturingSender(capture func(to string, msg Message)) *Sender {
+	s := NewSender(Config{Host: "capture.invalid", Port: "0", Username: "cartly@capture.invalid", Password: "-"})
+	s.send = func(_ context.Context, _ Config, to string, raw []byte) error { return nil }
+	s.capture = capture
+	return s
 }

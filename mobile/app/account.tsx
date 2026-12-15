@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { clearSession, getValidToken, type Role } from '../session'
 import { errorMessage } from '../errors'
@@ -16,6 +16,22 @@ const LOGOUT_ALL_MUTATION = gql`
 const CHANGE_PASSWORD_MUTATION = gql`
   mutation ChangePassword($currentPassword: String!, $newPassword: String!) {
     changePassword(currentPassword: $currentPassword, newPassword: $newPassword)
+  }
+`
+
+const ACCOUNT_QUERY = gql`
+  query AccountStatus {
+    me {
+      id
+      email
+      emailVerified
+    }
+  }
+`
+
+const RESEND_VERIFICATION_MUTATION = gql`
+  mutation ResendVerificationEmail {
+    resendVerificationEmail
   }
 `
 
@@ -34,6 +50,41 @@ export default function AccountScreen() {
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [passwordMsg, setPasswordMsg] = useState('')
+  const client = useApolloClient()
+  const [me, setMe] = useState<{ email: string; emailVerified: boolean } | null>(null)
+  const [resend, { loading: resending }] = useMutation<{ resendVerificationEmail: boolean }>(RESEND_VERIFICATION_MUTATION)
+  const [verifyMsg, setVerifyMsg] = useState('')
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      const token = await getValidToken(role)
+      if (!token) return
+      try {
+        const res = await client.query<{ me: { email: string; emailVerified: boolean } | null }>({
+          query: ACCOUNT_QUERY,
+          context: { headers: { authorization: `Bearer ${token}` } },
+          fetchPolicy: 'network-only',
+        })
+        if (active) setMe(res.data?.me ?? null)
+      } catch {
+        // The rest of the screen still works without the email status.
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [client, role])
+
+  const sendNewLink = async () => {
+    setVerifyMsg('')
+    try {
+      await resend({ context: await authContext() })
+      setVerifyMsg('We sent you a new link. Check your inbox.')
+    } catch (err) {
+      setVerifyMsg(errorMessage(err))
+    }
+  }
 
   const authContext = async () => {
     const token = await getValidToken(role)
@@ -90,6 +141,25 @@ export default function AccountScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {me && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Email address</Text>
+            <Text style={styles.cardText}>{me.email}</Text>
+            {me.emailVerified ? (
+              <Text style={styles.cardText}>Confirmed ✓</Text>
+            ) : (
+              <>
+                <Text style={styles.cardText} accessibilityRole="alert">
+                  Not confirmed yet. Open the link we emailed you to open a store or place orders.
+                </Text>
+                <TouchableOpacity style={styles.secondaryButton} onPress={sendNewLink} disabled={resending} accessibilityRole="button">
+                  <Text style={styles.secondaryButtonText}>{resending ? 'Sending…' : 'Send a new link'}</Text>
+                </TouchableOpacity>
+                {verifyMsg ? <Text style={styles.cardText}>{verifyMsg}</Text> : null}
+              </>
+            )}
+          </View>
+        )}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Change password</Text>
           {[
@@ -149,6 +219,7 @@ export default function AccountScreen() {
 }
 
 const styles = StyleSheet.create({
+  cardText: { color: '#333333', fontSize: 14, marginBottom: 8 },
   wrapper: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     backgroundColor: '#111111',

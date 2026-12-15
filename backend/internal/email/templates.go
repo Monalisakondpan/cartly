@@ -37,6 +37,11 @@ var (
 <p>We received a request to reset your password. Click the button below to choose a new one.</p>
 <p style="text-align:center; margin: 24px 0;"><a href="{{.Link}}" style="` + button + `">Reset Password</a></p>
 <p style="color: #888; font-size: 13px;">This link will expire in 1 hour. If you didn't request this, you can safely ignore this email.</p>`)
+
+	verifyTmpl = page(`<h2 style="color: #163832;">Confirm your email address</h2>
+<p>Please confirm that this is your email address, so you can open a store or place orders on Cartly.</p>
+<p style="text-align:center; margin: 24px 0;"><a href="{{.Link}}" style="` + button + `">Confirm Email</a></p>
+<p style="color: #888; font-size: 13px;">This link expires in 24 hours. If you didn't create a Cartly account, you can safely ignore this email.</p>`)
 )
 
 func render(t *template.Template, data any) string {
@@ -70,6 +75,14 @@ func PasswordReset(link string) Message {
 	return Message{
 		Subject: "Reset Your Cartly Password",
 		HTML:    render(resetTmpl, map[string]string{"Link": link}),
+	}
+}
+
+// VerifyEmail carries the single-use link that confirms an address.
+func VerifyEmail(link string) Message {
+	return Message{
+		Subject: "Confirm your Cartly email address",
+		HTML:    render(verifyTmpl, map[string]string{"Link": link}),
 	}
 }
 

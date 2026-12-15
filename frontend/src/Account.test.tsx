@@ -3,8 +3,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
-vi.mock('@apollo/client/react', () => ({ useMutation: vi.fn() }))
-import { useMutation } from '@apollo/client/react'
+vi.mock('@apollo/client/react', () => ({ useMutation: vi.fn(), useQuery: vi.fn() }))
+import { useMutation, useQuery } from '@apollo/client/react'
 import Account from './Account'
 import { fake, operationName } from './test/fakes'
 import type { DocumentNode } from 'graphql'
@@ -41,6 +41,7 @@ describe('Account', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    vi.mocked(useQuery).mockReturnValue(fake({ data: undefined }))
     vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => [
       operationName(doc) === 'ChangePassword' ? changePassword : logoutAll,
       { loading: false },
@@ -125,5 +126,28 @@ describe('Account', () => {
     await fillPasswords(WRONG_PW, NEW_PW)
     expect(await screen.findByRole('alert')).toHaveTextContent('current password is incorrect')
     expect(localStorage.getItem('customerToken')).toBe('cust-token')
+  })
+})
+
+describe('Account email status', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem('customerToken', 'customer-token')
+  })
+
+  it('shows an unconfirmed address and sends a new link', async () => {
+    const resend = vi.fn().mockResolvedValue({ data: { resendVerificationEmail: true } })
+    vi.mocked(useQuery).mockReturnValue(fake({ data: { me: { id: '1', email: 'ann@example.com', emailVerified: false } } }))
+    vi.mocked(useMutation).mockImplementation(fake((doc: DocumentNode) => [
+      operationName(doc) === 'ResendVerificationEmail' ? resend : vi.fn(),
+      { loading: false },
+    ]))
+    renderAccount('customer')
+    expect(screen.getByText('ann@example.com')).toBeInTheDocument()
+    expect(screen.getByText(/Not confirmed yet/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new link' }))
+    expect(resend).toHaveBeenCalled()
+    expect(await screen.findByText('We sent you a new link. Check your inbox.')).toBeInTheDocument()
   })
 })

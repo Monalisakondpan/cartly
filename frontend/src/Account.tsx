@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useMutation } from '@apollo/client/react'
+import { useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import BackButton from './BackButton'
 import { accountSession } from './accountSession'
@@ -19,6 +19,22 @@ const CHANGE_PASSWORD_MUTATION = gql`
   }
 `
 
+const ACCOUNT_QUERY = gql`
+  query AccountStatus {
+    me {
+      id
+      email
+      emailVerified
+    }
+  }
+`
+
+const RESEND_VERIFICATION_MUTATION = gql`
+  mutation ResendVerificationEmail {
+    resendVerificationEmail
+  }
+`
+
 /** Account settings for whoever is logged in as /account/seller, /customer or /admin. */
 function Account() {
   const { role } = useParams<{ role: string }>()
@@ -34,6 +50,13 @@ function Account() {
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
   const [passwordError, setPasswordError] = useState('')
+  const account = useQuery<{ me: { id: string; email: string; emailVerified: boolean } | null }>(ACCOUNT_QUERY, {
+    context: auth,
+    skip: !target || !token,
+    fetchPolicy: 'network-only',
+  })
+  const [resend, { loading: resending }] = useMutation<{ resendVerificationEmail: boolean }>(RESEND_VERIFICATION_MUTATION)
+  const [verifyNote, setVerifyNote] = useState('')
 
   if (!target || !token) {
     return (
@@ -85,6 +108,38 @@ function Account() {
     <div style={{ maxWidth: '600px', margin: '0 auto', padding: '40px 20px' }}>
       <BackButton to={target.homePath} label={target.homeLabel} />
       <h1 style={{ marginTop: '16px' }}>Account</h1>
+
+      {account.data?.me && (
+        <section className="card" aria-labelledby="email-heading">
+          <h2 id="email-heading">Email address</h2>
+          <p>{account.data.me.email}</p>
+          {account.data.me.emailVerified ? (
+            <p>Confirmed ✓</p>
+          ) : (
+            <>
+              <p role="status">
+                Not confirmed yet. Open the link we emailed you to open a store or place orders.
+              </p>
+              <button
+                type="button"
+                disabled={resending}
+                onClick={async () => {
+                  setVerifyNote('')
+                  try {
+                    await resend({ context: auth })
+                    setVerifyNote('We sent you a new link. Check your inbox.')
+                  } catch (err) {
+                    setVerifyNote(err instanceof Error ? err.message : 'Could not send the link, please try again.')
+                  }
+                }}
+              >
+                {resending ? 'Sending…' : 'Send a new link'}
+              </button>
+              {verifyNote && <p role="alert">{verifyNote}</p>}
+            </>
+          )}
+        </section>
+      )}
 
       <section className="card" aria-labelledby="password-heading">
         <h2 id="password-heading">Change password</h2>

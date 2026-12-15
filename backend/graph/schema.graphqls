@@ -326,6 +326,10 @@ extend type Query {
 extend type Mutation {
   requestPasswordReset(emailAddress: String!, role: String!): Boolean!
   resetPassword(token: String!, newPassword: String!): Boolean!
+  "Confirms an email address with the link sent after registration."
+  verifyEmail(token: String!): Boolean!
+  "Sends a new confirmation link to the logged-in seller or customer (once a minute)."
+  resendVerificationEmail: Boolean!
 }
 
 type CurrentUser {
@@ -333,6 +337,8 @@ type CurrentUser {
   email: String!
   role: String!
   name: String
+  "False until the account confirms its email address (always true for admins)."
+  emailVerified: Boolean!
 }
 
 extend type Query {

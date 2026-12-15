@@ -101,6 +101,9 @@ func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInp
 	if err != nil {
 		return nil, err
 	}
+	if err := r.startEmailVerification(ctx, r.DB, "owner", user.ID, user.Email); err != nil {
+		return nil, err
+	}
 
 	r.Mailer.SendAsync(user.Email, r.Mailer.Welcome(input.FirstName, "/login"), "welcome")
 
@@ -165,6 +168,9 @@ func (r *mutationResolver) CreateStore(ctx context.Context, input model.NewStore
 		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
 	}
 	if err := validSlug(input.Slug); err != nil {
+		return nil, err
+	}
+	if err := r.requireVerifiedEmail(ctx, "owner", user.UserID); err != nil {
 		return nil, err
 	}
 
@@ -384,6 +390,9 @@ func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.Reg
 	if err := auth.StoreRefreshToken(ctx, tx, refreshToken, customer.ID, "customer"); err != nil {
 		return nil, err
 	}
+	if err := r.startEmailVerification(ctx, tx, "customer", customer.ID, customer.Email); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -447,6 +456,10 @@ func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder
 	user := auth.GetUserFromContext(ctx)
 	if user == nil || user.Role != "customer" {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
+	}
+
+	if err := r.requireVerifiedEmail(ctx, "customer", user.UserID); err != nil {
+		return nil, err
 	}
 
 	hasKey := input.IdempotencyKey != nil && *input.IdempotencyKey != ""
@@ -965,6 +978,16 @@ func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newP
 	return true, nil
 }
 
+// VerifyEmail is the resolver for the verifyEmail field.
+func (r *mutationResolver) VerifyEmail(ctx context.Context, token string) (bool, error) {
+	return r.verifyEmail(ctx, token)
+}
+
+// ResendVerificationEmail is the resolver for the resendVerificationEmail field.
+func (r *mutationResolver) ResendVerificationEmail(ctx context.Context) (bool, error) {
+	return r.resendVerificationEmail(ctx)
+}
+
 // AdminSetAccountSuspended is the resolver for the adminSetAccountSuspended field.
 func (r *mutationResolver) AdminSetAccountSuspended(ctx context.Context, role string, id string, suspended bool) (bool, error) {
 	return r.setAccountSuspended(ctx, role, id, suspended)
@@ -1312,6 +1335,9 @@ func (r *queryResolver) Me(ctx context.Context) (*model.CurrentUser, error) {
 	query := fmt.Sprintf(`SELECT email, %s FROM %s WHERE id = $1`, nameColumn, tableName)
 	err := r.DB.QueryRow(ctx, query, user.UserID).Scan(&currentUser.Email, &currentUser.Name)
 	if err != nil {
+		return nil, err
+	}
+	if currentUser.EmailVerified, err = r.emailVerified(ctx, user.Role, user.UserID); err != nil {
 		return nil, err
 	}
 

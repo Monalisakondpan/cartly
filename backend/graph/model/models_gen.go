@@ -55,6 +55,8 @@ type CurrentUser struct {
 	Email string  `json:"email"`
 	Role  string  `json:"role"`
 	Name  *string `json:"name,omitempty"`
+	// False until the account confirms its email address (always true for admins).
+	EmailVerified bool `json:"emailVerified"`
 }
 
 type Customer struct {

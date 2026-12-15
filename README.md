@@ -107,6 +107,7 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 - The server refuses to start without a JWT secret of at least 32 characters, so a missing setting can never let anyone forge login tokens. Configuration problems are all reported at once on startup
 - The website keeps its 30-day refresh token in an **httpOnly, SameSite=Strict cookie** (one per role, scoped to `/query`, `Secure` over HTTPS), so no script on the page, including an injected one, can read it. The mobile apps receive it in the response body for secure storage
 - The website sends a strict **Content Security Policy** (only our own scripts, only our own API, no framing) and a Permissions-Policy on every page
+- **Email verification:** new sellers and customers get a single-use confirmation link (24 hours) and must confirm their address before opening a store or placing an order, so nobody can sign up with someone else's address. The link page asks for a button press, so mail scanners that open links can't confirm for the user. A new link can be sent from the Account page once a minute. A server without email settings (local development) can't send links, so its accounts count as confirmed
 - **Per-account login lockout:** 5 wrong passwords within 15 minutes lock that login for 15 minutes, even from many IP addresses; a password reset lifts it. Unknown emails are counted the same way and take the same bcrypt time, so neither the answer, the lock nor the timing reveals which emails have accounts
 - Refresh tokens are stored only as SHA-256 hashes and are single-use: each refresh rotates the token inside a row-locked transaction, and replaying an old token (a sign it was stolen) ends every session of that account
 - Logout revokes the session on the server, "log out of all devices" ends every session of the account, and a password reset ends all existing sessions
@@ -248,7 +249,6 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis. (The per-account login lockout is stored in Postgres and is shared.)
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
 - **Mobile tests cover logic, not taps** — the mobile unit tests check sessions, storage, checkout keys, cart maths, validation and labels; screens are checked by hand in Expo Go, as there are no device (end-to-end) tests yet.
-- **No email verification** — accounts are active as soon as they are created.
 
 ## Why This Project
 Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.

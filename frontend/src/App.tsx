@@ -22,6 +22,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'))
 const ExploreStores = lazy(() => import('./ExploreStores'))
 const ForgotPassword = lazy(() => import('./ForgotPassword'))
 const ResetPassword = lazy(() => import('./ResetPassword'))
+const VerifyEmail = lazy(() => import('./VerifyEmail'))
 const CustomerOrders = lazy(() => import('./CustomerOrders'))
 const Account = lazy(() => import('./Account'))
 const NotFound = lazy(() => import('./NotFound'))
@@ -98,6 +99,7 @@ function App() {
           <Route path="/register" element={<Register onLoginSuccess={handleLoginSuccess} />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/verify-email" element={<VerifyEmail />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/admin/login" element={<AdminLogin onLoginSuccess={handleAdminLoginSuccess} />} />
