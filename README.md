@@ -21,7 +21,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Security scanning:** CodeQL static analysis (SAST) for Go and TypeScript, govulncheck for Go, npm audit for both apps, and Dependabot pull requests for vulnerable dependencies
 
 ## Deployment
-Not yet deployed to a cloud host, but container-ready: `docker compose up --build` runs Postgres, the migrations, the API and the website (see below). The API image is a 41 MB distroless, non-root image with a built-in health check; the website is served by an unprivileged nginx with security headers.
+Not yet deployed to a cloud host, but ready for one: `docker compose up --build` runs Postgres, the migrations, the API and the website (see below), and [deploy/](deploy/README.md) adds automatic HTTPS (Caddy and Let's Encrypt) for a real server in one command. The API image is a 41 MB distroless, non-root image with a built-in health check; the website is served by an unprivileged nginx with security headers.
 
 ## Architecture
 
@@ -277,9 +277,9 @@ bash scripts/restore.sh backups/cartly-<date>.dump [backups/uploads-<date>.tar.g
 `backup.sh` takes a compressed `pg_dump` of the Docker Compose database (with `UPLOAD_STORAGE=postgres` that includes every image) and, with disk storage, a copy of the uploads volume. `restore.sh` asks for confirmation and restores in one transaction, so a failed restore leaves the database as it was. Schedule `backup.sh` daily (cron or Task Scheduler) and copy `./backups` to another machine or cloud storage; a backup on the same disk is lost with it.
 
 ## Known Limitations (by design)
-- **No payment processing** — order placement is fully functional, but no real payment gateway (e.g., Stripe) is integrated yet.
+- **No payment processing** — order placement is fully functional, but no real payment gateway (e.g., Stripe) is integrated yet: it needs a merchant account. [deploy/README.md](deploy/README.md#payments) lists what is already in place (idempotent checkout, server-side totals, a `pending → paid` status) and what a provider would add.
 - **Single-currency** — no multi-currency support.
-- **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
+- **Not yet deployed** — it needs a server and a domain. The production setup in [deploy/](deploy/README.md) (HTTPS, secure cookies, real client IPs, restarts) is checked with `docker compose config` and `caddy validate`, but has not run on a real server yet.
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
 - **No on-device mobile tests** — the app's logic tests and screen tests render and tap through screens in Node (React Native Testing Library), but nothing drives the app on a real phone or emulator (e.g. Maestro or Detox); the website has real-browser end-to-end tests.
 

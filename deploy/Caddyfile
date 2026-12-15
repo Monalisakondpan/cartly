@@ -1,0 +1,16 @@
+# Caddy serves Cartly over HTTPS and gets certificates from Let's Encrypt
+# automatically. APP_DOMAIN and API_DOMAIN come from the environment and
+# must already point at this server in DNS.
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:8080
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+	# Uploads are capped at 5 MB by the API; leave a little room.
+	request_body {
+		max_size 6MB
+	}
+	reverse_proxy api:8080
+}
