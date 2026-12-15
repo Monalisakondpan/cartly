@@ -70,6 +70,27 @@ async function graphql(query: string, variables: Record<string, unknown>) {
 // a stolen token and the server would end every session of the account.
 const inFlight = new Map<string, Promise<string | null>>()
 
+/** True when a token expires within 30 seconds (or can't be read). */
+export function expiresSoon(token: string, now = Date.now()): boolean {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const exp = JSON.parse(atob(part)).exp
+    return typeof exp !== 'number' || now + 30_000 >= exp * 1000
+  } catch {
+    return true
+  }
+}
+
+/**
+ * Runs fn while holding a lock shared by every tab of this site, so two tabs
+ * never refresh the same session at once (the server would see the second
+ * use of the token as theft). Browsers without the Web Locks API just run fn.
+ */
+function withTabLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined
+  return locks ? locks.request(name, fn) : fn()
+}
+
 /**
  * Exchanges the stored refresh token for a new access token and a new refresh
  * token (rotation). Returns the new access token, or null if the session is
@@ -78,8 +99,13 @@ const inFlight = new Map<string, Promise<string | null>>()
 export function refreshSession(set: TokenSet): Promise<string | null> {
   const pending = inFlight.get(set.refreshKey)
   if (pending) return pending
+  const before = localStorage.getItem(set.tokenKey)
 
-  const run = (async () => {
+  const run = withTabLock(`cartly-refresh-${set.role}`, async () => {
+    // Another tab may have refreshed while this one waited for the lock:
+    // the new access token is then already in the shared localStorage.
+    const latest = localStorage.getItem(set.tokenKey)
+    if (latest && latest !== before && !expiresSoon(latest)) return latest
     const marker = localStorage.getItem(set.refreshKey)
     if (!marker) return null
     // A session from before the cookie change still has the real token in
@@ -104,7 +130,7 @@ export function refreshSession(set: TokenSet): Promise<string | null> {
       // Network problem: keep the tokens and try again on the next request.
       return null
     }
-  })()
+  })
 
   inFlight.set(set.refreshKey, run)
   run.finally(() => inFlight.delete(set.refreshKey))

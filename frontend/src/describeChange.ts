@@ -8,7 +8,7 @@ export function describeChange(actionType: string, payload: string): string {
   }
   switch (actionType) {
     case 'RESTOCK_ALERT':
-      return `Add ${p.recommended_add_stock} units to stock`
+      return `Reorder ${p.recommended_add_stock} units (update the stock when they arrive)`
     case 'UPDATE_DESCRIPTION':
       return `Set description to: "${p.description}"`
     case 'PRICE_ADJUSTMENT':

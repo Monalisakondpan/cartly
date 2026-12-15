@@ -112,6 +112,46 @@ function fakeJwt(claims: Record<string, unknown>) {
   return `${b64({ alg: 'HS256' })}.${b64(claims)}.sig`
 }
 
+// A fake JWT whose exp is secondsFromNow away.
+function jwtExpiringIn(secondsFromNow: number) {
+  const payload = btoa(JSON.stringify({ role: 'owner', exp: Math.floor(Date.now() / 1000) + secondsFromNow }))
+  return `h.${payload}.s`
+}
+
+describe('refresh across tabs', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('waits for the shared lock, then uses the token another tab just got', async () => {
+    startSession(OWNER_SESSION, jwtExpiringIn(5))
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const fresh = jwtExpiringIn(900)
+    // While this tab waits for the lock, the other tab refreshes.
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_name: string, fn: () => Promise<unknown>) => {
+          localStorage.setItem('token', fresh)
+          return fn()
+        },
+      },
+    })
+    await expect(refreshSession(OWNER_SESSION)).resolves.toBe(fresh)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refreshes under a lock named after the role', async () => {
+    startSession(OWNER_SESSION, jwtExpiringIn(5))
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ data: { refreshToken: { token: 'new-access' } } })))
+    const names: string[] = []
+    vi.stubGlobal('navigator', {
+      locks: { request: (name: string, fn: () => Promise<unknown>) => { names.push(name); return fn() } },
+    })
+    await expect(refreshSession(OWNER_SESSION)).resolves.toBe('new-access')
+    expect(names).toEqual(['cartly-refresh-owner'])
+  })
+})
+
 describe('sessionForToken', () => {
   it('finds the session by the role in the token, even for an old token', () => {
     expect(sessionForToken(fakeJwt({ role: 'owner', userId: '1' }))).toBe(OWNER_SESSION)

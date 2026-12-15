@@ -259,8 +259,12 @@ func (r *Resolver) reviewProposal(ctx context.Context, proposalID string, approv
 		var res interface{ RowsAffected() int64 }
 		switch {
 		case change.AddStock != nil:
-			res, err = tx.Exec(ctx, `UPDATE products SET stock_quantity = stock_quantity + $1 WHERE id = $2 AND store_id = $3 AND archived_at IS NULL`,
-				*change.AddStock, *productID, storeID)
+			// A restock alert is a reminder to reorder, not a delivery: the
+			// stock count only changes when the goods arrive and the seller
+			// updates it. Adding stock here would let the shop sell items
+			// it doesn't have. Approving just records that it was seen.
+			res, err = tx.Exec(ctx, `SELECT 1 FROM products WHERE id = $1 AND store_id = $2 AND archived_at IS NULL`,
+				*productID, storeID)
 		case change.Description != nil:
 			res, err = tx.Exec(ctx, `UPDATE products SET description = $1 WHERE id = $2 AND store_id = $3 AND archived_at IS NULL`,
 				*change.Description, *productID, storeID)

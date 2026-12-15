@@ -26,7 +26,7 @@ const proposal = {
 
 describe('describeChange', () => {
   it('describes each action type', () => {
-    expect(describeChange('RESTOCK_ALERT', '{"recommended_add_stock":20}')).toBe('Add 20 units to stock')
+    expect(describeChange('RESTOCK_ALERT', '{"recommended_add_stock":20}')).toBe('Reorder 20 units (update the stock when they arrive)')
     expect(describeChange('PRICE_ADJUSTMENT', '{"price":9.5}')).toBe('Set price to 9.50')
     expect(describeChange('UPDATE_DESCRIPTION', '{"description":"Nice mug."}')).toBe('Set description to: "Nice mug."')
   })
@@ -60,7 +60,7 @@ describe('AgentAuditPanel', () => {
     vi.mocked(useQuery).mockReturnValue(fake({ data: { agentProposals: [proposal] }, loading: false, refetch }))
     render(<AgentAuditPanel />)
     expect(screen.getByText(/Ceramic Mug/)).toBeInTheDocument()
-    expect(screen.getByText('Add 20 units to stock')).toBeInTheDocument()
+    expect(screen.getByText('Reorder 20 units (update the stock when they arrive)')).toBeInTheDocument()
     expect(screen.getByText('Why: Only 2 units left')).toBeInTheDocument()
   })
 

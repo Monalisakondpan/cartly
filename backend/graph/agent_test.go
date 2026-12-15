@@ -134,15 +134,39 @@ func TestAgent_ApproveAppliesChangeOnce(t *testing.T) {
 	if reviewed.Status != ProposalApproved || reviewed.ReviewedAt == nil {
 		t.Errorf("want APPROVED with reviewedAt, got %+v", reviewed)
 	}
-	if got := stockOf(t, f.r, f.lowStock); got != 22 {
-		t.Errorf("stock after approve = %d, want 22", got)
+	// A restock alert is a reminder to reorder: approving it must not
+	// invent stock the shop doesn't have.
+	if got := stockOf(t, f.r, f.lowStock); got != 2 {
+		t.Errorf("stock after approving a restock alert = %d, want it unchanged at 2", got)
 	}
 
 	if _, err := mr.ReviewAgentProposal(ctx, created[0].ID, true); err == nil || !strings.Contains(err.Error(), "already") {
 		t.Errorf("second approve should fail as already reviewed, got %v", err)
 	}
-	if got := stockOf(t, f.r, f.lowStock); got != 22 {
+	if got := stockOf(t, f.r, f.lowStock); got != 2 {
 		t.Errorf("stock changed on second approve: %d", got)
+	}
+}
+
+func TestAgent_ApproveDescriptionUpdatesTheProduct(t *testing.T) {
+	f := setupAgentFixture(t, "agent-approve-desc", func(f *agentFixture) []ai.ProposedAction {
+		return []ai.ProposedAction{{ProductID: f.lowStock, ActionType: ai.ActionUpdateDescription, Reasoning: "too short",
+			ProposedPayload: json.RawMessage(`{"description":"A hand-glazed ceramic mug that keeps coffee warm."}`)}}
+	})
+	f.r.DB.Exec(context.Background(), `UPDATE products SET description = 'Mug' WHERE id = $1`, f.lowStock)
+	mr := &mutationResolver{f.r}
+	ctx := contextAsOwner(f.ownerID)
+	created, err := mr.RunStoreAuditAgent(ctx)
+	if err != nil || len(created) != 1 {
+		t.Fatalf("setup run failed: %v %+v", err, created)
+	}
+	if _, err := mr.ReviewAgentProposal(ctx, created[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	var desc string
+	f.r.DB.QueryRow(context.Background(), `SELECT description FROM products WHERE id = $1`, f.lowStock).Scan(&desc)
+	if desc != "A hand-glazed ceramic mug that keeps coffee warm." {
+		t.Errorf("approved description not applied, got %q", desc)
 	}
 }
 
