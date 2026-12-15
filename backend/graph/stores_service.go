@@ -113,6 +113,11 @@ func (r *Resolver) myStore(ctx context.Context) (*model.Store, error) {
 	if user == nil {
 		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in")
 	}
+	// Customer and owner IDs come from different tables, so a customer's ID can
+	// equal some seller's ID. Only owners have a store.
+	if user.Role != "owner" {
+		return nil, nil
+	}
 
 	var store model.Store
 	err := r.DB.QueryRow(ctx,
