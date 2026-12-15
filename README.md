@@ -18,6 +18,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **AI:** Groq (`openai/gpt-oss-20b`): product descriptions and a guarded, human-in-the-loop store-audit agent
 - **Testing:** Go testing (173 tests, incl. PostgreSQL integration, concurrency tests and a golden-set LLM eval, with coverage in CI) · Vitest + React Testing Library (96 web tests) · Vitest for the mobile app (41 tests)
 - **CI:** GitHub Actions, running backend, frontend and mobile tests and builds on every push and pull request
+- **Security scanning:** CodeQL static analysis (SAST) for Go and TypeScript, govulncheck for Go, npm audit for both apps, and Dependabot pull requests for vulnerable dependencies
 
 ## Deployment
 Not yet deployed to a cloud host, but container-ready: `docker compose up --build` runs Postgres, the migrations, the API and the website (see below). The API image is a 41 MB distroless, non-root image with a built-in health check; the website is served by an unprivileged nginx with security headers.
@@ -231,6 +232,8 @@ cd mobile
 npm test
 ```
 CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions. The backend job builds the schema with the migration tool, runs the tests with the race detector and uploads a coverage report; the frontend job runs the full production build (`npm run build`), so a type error fails CI; the mobile job type-checks, lints with zero warnings allowed and runs its unit tests. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
+
+A separate **Security** workflow runs on every push, every pull request and once a week: CodeQL (security-extended queries) scans the Go and TypeScript code, `govulncheck` fails on Go vulnerabilities the code can actually reach, and `npm audit` fails on high or critical advisories in the website or the app. Dependabot ([.github/dependabot.yml](.github/dependabot.yml)) opens weekly pull requests for Go, npm, Docker and GitHub Actions updates; Expo's own packages are left to `npx expo install --fix`, because Expo pins their versions together.
 
 ### Agent tests and evaluation
 - **Unit tests** (`internal/ai/agent_test.go`) run the agent against a fake LLM server: retry on 503/429, recovery from malformed JSON, giving up after max retries, no retry on 401, and blocking hallucinated proposals.
