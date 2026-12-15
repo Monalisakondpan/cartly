@@ -70,6 +70,10 @@ func run() error {
 	ledger := &storage.PGLedger{DB: pool, Blobs: blobs}
 
 	checker := health.New(pool)
+	mailer := email.NewSender(email.Config{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
+		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
+	})
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort
@@ -77,7 +81,7 @@ func run() error {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           requestid.Middleware(newRouter(cfg, ledger, checker)),
+		Handler:           requestid.Middleware(newRouter(cfg, ledger, checker, mailer)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -121,18 +125,16 @@ func run() error {
 	if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// Requests are done; give queued emails the rest of the time to go out.
+	mailer.Drain(shutdownCtx)
 	zlog.Info().Msg("server stopped cleanly")
 	return nil
 }
 
 // newRouter wires every route. It uses its own mux rather than
 // http.DefaultServeMux, which any imported package could add routes to.
-func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Checker) http.Handler {
+func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Checker, mailer *email.Sender) http.Handler {
 	pool := ledger.DB
-	mailer := email.NewSender(email.Config{
-		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
-		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
-	})
 	if !mailer.Enabled() {
 		zlog.Warn().Msg("SMTP_EMAIL/SMTP_PASSWORD not set: emails will not be sent")
 	}

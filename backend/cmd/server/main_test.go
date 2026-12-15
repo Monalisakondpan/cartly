@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cartly/backend/internal/config"
+	"cartly/backend/internal/email"
 	"cartly/backend/internal/health"
 )
 
@@ -23,7 +24,7 @@ func router(t *testing.T, env string) http.Handler {
 	}
 	t.Cleanup(pool.Close)
 	cfg := &config.Config{JWTSecret: "0123456789abcdef0123456789abcdef", AppEnv: env}
-	return newRouter(cfg, &storage.PGLedger{DB: pool, Blobs: storage.DiskBlobs{Dir: t.TempDir()}}, health.New(pool))
+	return newRouter(cfg, &storage.PGLedger{DB: pool, Blobs: storage.DiskBlobs{Dir: t.TempDir()}}, health.New(pool), email.NewSender(email.Config{}))
 }
 
 func get(h http.Handler, path string) int {
