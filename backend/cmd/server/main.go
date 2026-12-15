@@ -15,10 +15,12 @@ import (
 
 	"cartly/backend/graph"
 	"cartly/backend/internal/auth"
+	"cartly/backend/internal/cleanup"
 	"cartly/backend/internal/config"
 	"cartly/backend/internal/db"
 	"cartly/backend/internal/email"
 	"cartly/backend/internal/health"
+	"cartly/backend/internal/metrics"
 	"cartly/backend/internal/logger"
 	"cartly/backend/internal/ratelimit"
 	"cartly/backend/internal/requestid"
@@ -62,17 +64,28 @@ func run() error {
 	}
 	pool := db.Connect(cfg)
 	defer pool.Close()
-	ledger := &storage.PGLedger{DB: pool}
+	var blobs storage.Blobs = storage.DiskBlobs{Dir: storage.DefaultUploadDir}
+	if cfg.UploadStorage == "postgres" {
+		// Shared by every API server, and included in database backups.
+		blobs = storage.PGBlobs{DB: pool}
+	}
+	ledger := &storage.PGLedger{DB: pool, Blobs: blobs}
 
 	checker := health.New(pool)
+	mailer := email.NewSender(email.Config{
+		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
+		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
+	})
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = defaultPort
 	}
 
+	reg := metrics.New()
+	reg.WatchPool(pool)
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           requestid.Middleware(newRouter(cfg, ledger, checker)),
+		Handler:           requestid.Middleware(reg.Middleware(newRouter(cfg, ledger, checker, mailer))),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
@@ -86,6 +99,23 @@ func run() error {
 
 	// Removes images no product uses any more, once an hour.
 	go ledger.RunJanitor(ctx, time.Hour)
+	// Deletes expired sessions and reset/verification links, once an hour.
+	go cleanup.Run(ctx, pool, time.Hour)
+
+	if cfg.MetricsAddr != "" {
+		// Prometheus scrapes this; it is a separate address so it is never
+		// reachable through the public API port.
+		metricsMux := http.NewServeMux()
+		metricsMux.Handle("GET /metrics", reg.Handler())
+		metricsServer := &http.Server{Addr: cfg.MetricsAddr, Handler: metricsMux, ReadHeaderTimeout: readHeaderTimeout}
+		go func() {
+			zlog.Info().Str("addr", cfg.MetricsAddr).Msg("serving metrics at /metrics")
+			if err := metricsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				zlog.Error().Err(err).Msg("metrics server stopped")
+			}
+		}()
+		defer metricsServer.Close()
+	}
 
 	serverErr := make(chan error, 1)
 	go func() {
@@ -116,18 +146,16 @@ func run() error {
 	if err := <-serverErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	// Requests are done; give queued emails the rest of the time to go out.
+	mailer.Drain(shutdownCtx)
 	zlog.Info().Msg("server stopped cleanly")
 	return nil
 }
 
 // newRouter wires every route. It uses its own mux rather than
 // http.DefaultServeMux, which any imported package could add routes to.
-func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Checker) http.Handler {
+func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Checker, mailer *email.Sender) http.Handler {
 	pool := ledger.DB
-	mailer := email.NewSender(email.Config{
-		Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPEmail,
-		Password: cfg.SMTPPassword, FrontendURL: cfg.FrontendURL,
-	})
 	if !mailer.Enabled() {
 		zlog.Warn().Msg("SMTP_EMAIL/SMTP_PASSWORD not set: emails will not be sent")
 	}
@@ -144,7 +172,19 @@ func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Che
 	})
 
 	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
-	limiter := ratelimit.New(100, 20, ratelimit.WithTrustedProxies(trusted))
+	local := ratelimit.New(cfg.RequestsPerMinute(), max(20, cfg.RequestsPerMinute()/5), ratelimit.WithTrustedProxies(trusted))
+	var limiter interface {
+		Middleware(http.Handler) http.Handler
+	} = local
+	if cfg.RedisURL != "" {
+		// One shared limit across every API server; this server's own
+		// limiter takes over while Redis is unreachable.
+		shared, err := ratelimit.NewShared(cfg.RedisURL, cfg.RequestsPerMinute(), local)
+		if err != nil {
+			zlog.Fatal().Err(err).Msg("REDIS_URL is not valid") // already checked by config.Load
+		}
+		limiter = shared
+	}
 	authn := auth.Middleware(cfg.JWTSecret, resolver.SessionValid)
 
 	mux := http.NewServeMux()
@@ -154,8 +194,8 @@ func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Che
 	// Refresh cookies get the Secure flag whenever the API is served over HTTPS.
 	cookies := session.Middleware(strings.HasPrefix(cfg.UploadBaseURL, "https://"))
 	mux.Handle("/query", corsHandler.Handler(limiter.Middleware(maxBody(1<<20, cookies(authn(srv))))))
-	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL, ledger)))))
-	mux.Handle("/uploads/", storage.NewFileServer())
+	mux.Handle("/upload", corsHandler.Handler(limiter.Middleware(authn(storage.NewUploadHandler(cfg.UploadBaseURL, ledger, ledger.Blobs)))))
+	mux.Handle("/uploads/", storage.NewFileServer(ledger.Blobs))
 	mux.HandleFunc("GET /healthz", checker.Live)
 	mux.HandleFunc("GET /readyz", checker.Ready)
 	return mux

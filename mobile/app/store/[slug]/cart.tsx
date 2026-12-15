@@ -88,7 +88,7 @@ export default function CartScreen() {
             </View>
             <TouchableOpacity
               style={styles.checkoutButton}
-              onPress={() => router.push(`/store/${slug}/checkout` as any)}
+              onPress={() => router.push(`/store/${slug}/checkout`)}
             >
               <Text style={styles.checkoutButtonText}>Proceed to Checkout</Text>
             </TouchableOpacity>

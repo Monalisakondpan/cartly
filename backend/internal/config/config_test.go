@@ -93,3 +93,76 @@ func TestTrustedProxyPrefixes(t *testing.T) {
 		t.Errorf("bad proxy entry must be rejected, got %v", err)
 	}
 }
+
+func TestLoad_RateLimit(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DB_HOST", "db")
+	t.Setenv("DB_USER", "postgres")
+	t.Setenv("DB_NAME", "cartly")
+	t.Setenv("JWT_SECRET", goodSecret)
+
+	t.Setenv("RATE_LIMIT_PER_MINUTE", "")
+	cfg, err := Load()
+	if err != nil || cfg.RequestsPerMinute() != 100 {
+		t.Fatalf("default must be 100, got %v %v", cfg, err)
+	}
+	t.Setenv("RATE_LIMIT_PER_MINUTE", "600")
+	if cfg, err := Load(); err != nil || cfg.RequestsPerMinute() != 600 {
+		t.Errorf("want 600, got %v %v", cfg, err)
+	}
+	for _, bad := range []string{"0", "-5", "lots", "1000001"} {
+		t.Setenv("RATE_LIMIT_PER_MINUTE", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("RATE_LIMIT_PER_MINUTE=%q must be refused", bad)
+		}
+	}
+}
+
+func TestLoad_UploadStorageAndRedis(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DB_HOST", "db")
+	t.Setenv("DB_USER", "postgres")
+	t.Setenv("DB_NAME", "cartly")
+	t.Setenv("JWT_SECRET", goodSecret)
+
+	cfg, err := Load()
+	if err != nil || cfg.UploadStorage != "disk" || cfg.RedisURL != "" {
+		t.Fatalf("defaults: %+v %v", cfg, err)
+	}
+	t.Setenv("UPLOAD_STORAGE", "Postgres")
+	t.Setenv("REDIS_URL", "redis://redis:6379/0")
+	if cfg, err := Load(); err != nil || cfg.UploadStorage != "postgres" || cfg.RedisURL != "redis://redis:6379/0" {
+		t.Errorf("got %+v %v", cfg, err)
+	}
+	t.Setenv("UPLOAD_STORAGE", "s3")
+	if _, err := Load(); err == nil {
+		t.Error("an unknown UPLOAD_STORAGE must be refused")
+	}
+	t.Setenv("UPLOAD_STORAGE", "disk")
+	for _, bad := range []string{"localhost:6379", "http://redis:6379", "redis://"} {
+		t.Setenv("REDIS_URL", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("REDIS_URL=%q must be refused", bad)
+		}
+	}
+}
+
+func TestLoad_MetricsAddr(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DB_HOST", "db")
+	t.Setenv("DB_USER", "postgres")
+	t.Setenv("DB_NAME", "cartly")
+	t.Setenv("JWT_SECRET", goodSecret)
+	for _, good := range []string{"", ":9090", "127.0.0.1:9090"} {
+		t.Setenv("METRICS_ADDR", good)
+		if cfg, err := Load(); err != nil || cfg.MetricsAddr != good {
+			t.Errorf("METRICS_ADDR=%q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{"9090", "metrics", "http://x:9090"} {
+		t.Setenv("METRICS_ADDR", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("METRICS_ADDR=%q must be refused", bad)
+		}
+	}
+}

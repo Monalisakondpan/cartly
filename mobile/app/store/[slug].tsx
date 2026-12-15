@@ -95,7 +95,7 @@ export default function StorefrontScreen() {
         </View>
         <TouchableOpacity
           style={styles.cartButton}
-          onPress={() => router.push(`/store/${slug}/cart` as any)}
+          onPress={() => router.push(`/store/${slug}/cart`)}
         >
           <Text style={styles.cartButtonText}>🛍️ Cart</Text>
         </TouchableOpacity>
@@ -149,7 +149,7 @@ export default function StorefrontScreen() {
             renderItem={({ item }) => (
               <TouchableOpacity
                 style={styles.productCard}
-                onPress={() => router.push(`/store/${slug}/product/${item.slug}` as any)}
+                onPress={() => router.push(`/store/${slug}/product/${item.slug}`)}
               >
                 {item.imageUrl ? (
                   <Image source={{ uri: imageUri(item.imageUrl) }} style={styles.productImage} />

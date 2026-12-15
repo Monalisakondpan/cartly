@@ -78,6 +78,20 @@ export function cartFingerprint(items: CartItem[]): string {
  * reuses the key, so a lost response can't create a second order; a changed
  * cart gets a new key, so it can never be answered with an earlier order.
  */
+/**
+ * A random UUID (v4). crypto.randomUUID only exists on secure pages (HTTPS or
+ * localhost), so a page opened over plain HTTP, e.g. at a LAN address, builds
+ * one from crypto.getRandomValues, which works everywhere.
+ */
+export function randomId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 export function orderKeyFor(cartKey: string, items: CartItem[]): string {
   const storageKey = `idempotency_${cartKey}`
   const fingerprint = cartFingerprint(items)
@@ -87,7 +101,7 @@ export function orderKeyFor(cartKey: string, items: CartItem[]): string {
   } catch {
     // Damaged value: replaced below.
   }
-  const key = crypto.randomUUID()
+  const key = randomId()
   sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key }))
   return key
 }
@@ -102,6 +116,12 @@ export function toCents(amount: number): number {
 
 export function cartTotalCents(items: CartItem[]): number {
   return items.reduce((sum, i) => sum + toCents(i.price) * i.quantity, 0)
+}
+
+/** A price or total from the API (number or decimal string) as "12.50". */
+export function formatPrice(value: number | string): string {
+  const n = Number(value)
+  return Number.isFinite(n) ? n.toFixed(2) : String(value)
 }
 
 export function formatMoney(cents: number): string {
@@ -127,4 +147,39 @@ export function stockError(text: string): string | null {
   if (!/^\d+$/.test(text.trim())) return 'Stock must be a whole number (0 or more)'
   if (Number(text) > 1_000_000) return 'Stock must be at most 1,000,000'
   return null
+}
+
+/** Current price, stock and name of a product in the cart, from the server. */
+export type FreshProduct = { id: string; name: string; price: number; stockQuantity: number }
+
+/**
+ * Brings a saved cart up to date with the store: new prices, products that
+ * are no longer for sale or sold out removed, quantities capped at stock.
+ * notes says what changed, so the customer sees it before paying.
+ */
+export function reconcileCart(items: CartItem[], fresh: FreshProduct[]): { items: CartItem[]; notes: string[] } {
+  const byId = new Map(fresh.map((p) => [p.id, p]))
+  const notes: string[] = []
+  const out: CartItem[] = []
+  for (const item of items) {
+    const p = byId.get(item.id)
+    if (!p) {
+      notes.push(`${item.name} is no longer for sale and was removed from your cart.`)
+      continue
+    }
+    if (p.stockQuantity < 1) {
+      notes.push(`${p.name} is sold out and was removed from your cart.`)
+      continue
+    }
+    let quantity = item.quantity
+    if (quantity > p.stockQuantity) {
+      quantity = p.stockQuantity
+      notes.push(`Only ${p.stockQuantity} of ${p.name} left: your quantity was lowered to ${quantity}.`)
+    }
+    if (toCents(p.price) !== toCents(item.price)) {
+      notes.push(`The price of ${p.name} changed from $${formatMoney(toCents(item.price))} to $${formatMoney(toCents(p.price))}.`)
+    }
+    out.push({ ...item, name: p.name, price: p.price, quantity })
+  }
+  return { items: out, notes }
 }

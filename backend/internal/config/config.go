@@ -1,8 +1,11 @@
 package config
 
 import (
+	"net/url"
+	"strconv"
 	"errors"
 	"fmt"
+	"net"
 	"log"
 	"net/netip"
 	"os"
@@ -40,10 +43,30 @@ type Config struct {
 	// TrustedProxies is a comma-separated list of proxy IPs or CIDRs (e.g. a
 	// load balancer). Only requests from these may set X-Forwarded-For.
 	TrustedProxies string
+	// RateLimitPerMinute is how many API requests one client IP may make per
+	// minute (RATE_LIMIT_PER_MINUTE, default 100).
+	RateLimitPerMinute int
+	// UploadStorage is where uploaded images are kept: "disk" (the default,
+	// one server only) or "postgres" (shared by several servers).
+	UploadStorage string
+	// RedisURL, when set (e.g. redis://redis:6379/0), makes the rate limit
+	// shared by every API server instead of counted per server.
+	RedisURL string
+	// MetricsAddr, when set (e.g. :9090), serves Prometheus metrics at
+	// /metrics on that address. Keep it off the public internet.
+	MetricsAddr string
 }
 
 // IsProduction reports whether the server runs in production mode.
 func (c *Config) IsProduction() bool { return c.AppEnv == "production" }
+
+// RequestsPerMinute is the per-IP request limit, 100 unless configured.
+func (c *Config) RequestsPerMinute() int {
+	if c.RateLimitPerMinute > 0 {
+		return c.RateLimitPerMinute
+	}
+	return 100
+}
 
 // TrustedProxyPrefixes parses TrustedProxies. A bare IP becomes a /32 or /128.
 func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
@@ -91,6 +114,14 @@ func Load() (*Config, error) {
 		FrontendURL:    env("FRONTEND_URL", "http://localhost:5173"),
 		AppEnv:         strings.ToLower(env("APP_ENV", "development")),
 		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
+		UploadStorage:  strings.ToLower(env("UPLOAD_STORAGE", "disk")),
+		RedisURL:       env("REDIS_URL", ""),
+		MetricsAddr:    env("METRICS_ADDR", ""),
+	}
+	if n, err := strconv.Atoi(env("RATE_LIMIT_PER_MINUTE", "100")); err == nil && n > 0 {
+		cfg.RateLimitPerMinute = n
+	} else {
+		cfg.RateLimitPerMinute = -1 // reported by Validate
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -109,6 +140,9 @@ func env(key, def string) string {
 // Validate reports every configuration problem, joined into one error.
 func (c *Config) Validate() error {
 	var errs []error
+	if c.RateLimitPerMinute < 0 || c.RateLimitPerMinute > 100000 {
+		errs = append(errs, errors.New("RATE_LIMIT_PER_MINUTE must be a whole number from 1 to 100000"))
+	}
 
 	switch {
 	case c.JWTSecret == "":
@@ -127,6 +161,19 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("DB_SSLMODE %q is not valid; use disable, require, verify-ca or verify-full", c.DBSSLMode))
 	}
 
+	if c.UploadStorage != "" && c.UploadStorage != "disk" && c.UploadStorage != "postgres" {
+		errs = append(errs, fmt.Errorf("UPLOAD_STORAGE %q is not valid; use disk or postgres", c.UploadStorage))
+	}
+	if c.RedisURL != "" {
+		if u, err := url.Parse(c.RedisURL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Host == "" {
+			errs = append(errs, errors.New("REDIS_URL must look like redis://host:6379/0 (or rediss:// for TLS)"))
+		}
+	}
+	if c.MetricsAddr != "" {
+		if _, port, err := net.SplitHostPort(c.MetricsAddr); err != nil || port == "" {
+			errs = append(errs, fmt.Errorf("METRICS_ADDR %q must look like :9090 or 127.0.0.1:9090", c.MetricsAddr))
+		}
+	}
 	if c.AppEnv != "development" && c.AppEnv != "production" {
 		errs = append(errs, fmt.Errorf("APP_ENV %q is not valid; use development or production", c.AppEnv))
 	}

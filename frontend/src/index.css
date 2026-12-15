@@ -55,6 +55,13 @@ button.secondary {
 button.secondary:hover:not(:disabled) {
   background: var(--color-border);
 }
+button.danger {
+  background: var(--color-error);
+  color: #fff;
+}
+button.danger:hover:not(:disabled) {
+  filter: brightness(0.9);
+}
 input, select {
   border: 1px solid var(--color-border);
   border-radius: var(--radius);

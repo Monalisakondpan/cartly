@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import {
@@ -19,9 +19,13 @@ import { saveSession } from '../../../session'
 import { tokenStore } from '../../../tokenStore'
 import { clearOrderKey, orderKeyFor } from '../../../checkoutKey'
 import { imageUri } from '../../../config'
-import { type CartItem, cartTotalCents, formatMoney, parseCart } from '../../../cart'
+import { type CartItem, type FreshProduct, cartTotalCents, formatAmount, formatMoney, parseCart, reconcileCart } from '../../../cart'
 import { ShippingFields } from '../../../components/delivery'
 import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from '../../../shipping'
+import { type AuthPayload, required } from '../../../apiTypes'
+import { errorMessage } from '../../../errors'
+
+type PlacedOrder = { id: string; status: string; total: number }
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -51,14 +55,30 @@ const STORE_ID_QUERY = gql`
   }
 `
 
+// The store's current prices for what is in the cart, so the total shown is
+// the total charged.
+const CART_PRICES_QUERY = gql`
+  query CartPrices($slug: String!, $ids: [ID!]!) {
+    cartProducts(storeSlug: $slug, ids: $ids) {
+      id
+      name
+      price
+      stockQuantity
+    }
+  }
+`
+
 const CREATE_ORDER_MUTATION = gql`
   mutation CreateOrder(
     $storeId: ID!
     $items: [OrderItemInput!]!
     $idempotencyKey: String
     $shipping: ShippingAddressInput!
+    $expectedTotal: Float
   ) {
-    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping }) {
+    createOrder(
+      input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping, expectedTotal: $expectedTotal }
+    ) {
       id
       status
       total
@@ -78,7 +98,7 @@ export default function CheckoutScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [fullName, setFullName] = useState('')
   const [customerToken, setCustomerToken] = useState<string | null>(null)
-  const [orderResult, setOrderResult] = useState<any>(null)
+  const [orderResult, setOrderResult] = useState<PlacedOrder | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [shipping, setShipping] = useState<ShippingAddress>(emptyAddress)
 
@@ -94,10 +114,31 @@ export default function CheckoutScreen() {
     load()
   }, [cartKey])
 
-  const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
-  const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
-  const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const [registerCustomer, { loading: registering }] = useMutation<{ registerCustomer: AuthPayload }>(REGISTER_CUSTOMER_MUTATION)
+  const [loginCustomer, { loading: loggingIn }] = useMutation<{ loginCustomer: AuthPayload }>(LOGIN_CUSTOMER_MUTATION)
+  const [createOrder, { loading: ordering }] = useMutation<{ createOrder: PlacedOrder }>(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
+
+  // Check the cart against the store's current prices and stock, and say
+  // what changed, so the total shown is the total charged.
+  const ids = items.map((i) => i.id)
+  const prices = useQuery<{ cartProducts: FreshProduct[] }>(CART_PRICES_QUERY, {
+    variables: { slug, ids },
+    skip: !slug || ids.length === 0,
+    fetchPolicy: 'network-only',
+  })
+  const [priceNotes, setPriceNotes] = useState<string[]>([])
+  const [checkedPrices, setCheckedPrices] = useState<FreshProduct[] | undefined>(undefined)
+  const fresh = prices.data?.cartProducts
+  if (fresh && fresh !== checkedPrices) {
+    setCheckedPrices(fresh)
+    const result = reconcileCart(items, fresh)
+    if (result.notes.length > 0) {
+      setPriceNotes(result.notes)
+      setItems(result.items)
+      AsyncStorage.setItem(cartKey, JSON.stringify(result.items))
+    }
+  }
 
   const totalCents = cartTotalCents(items)
 
@@ -106,17 +147,17 @@ export default function CheckoutScreen() {
     try {
       if (mode === 'register') {
         const result = await registerCustomer({ variables: { email, password, fullName } })
-        const data: any = result.data
-        await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
-        setCustomerToken(data.registerCustomer.token)
+        const auth = required(result.data?.registerCustomer, 'Sign-up')
+        await saveSession('customer', auth.token, auth.refreshToken)
+        setCustomerToken(auth.token)
       } else {
         const result = await loginCustomer({ variables: { email, password } })
-        const data: any = result.data
-        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
-        setCustomerToken(data.loginCustomer.token)
+        const auth = required(result.data?.loginCustomer, 'Login')
+        await saveSession('customer', auth.token, auth.refreshToken)
+        setCustomerToken(auth.token)
       }
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 
@@ -151,14 +192,17 @@ export default function CheckoutScreen() {
           items: items.map((item) => ({ productId: item.id, quantity: item.quantity })),
           idempotencyKey,
           shipping: cleanAddress(shipping),
+          expectedTotal: totalCents / 100,
         },
         context: { headers: { authorization: `Bearer ${customerToken}` } },
       })
-      setOrderResult((result.data as any).createOrder)
+      setOrderResult(required(result.data?.createOrder, 'Placing the order'))
       await AsyncStorage.removeItem(cartKey)
       await clearOrderKey(slug)
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
+      // Prices or stock may have changed: show the cart as it is now.
+      prices.refetch?.()
     } finally {
       placing.current = false
     }
@@ -169,12 +213,12 @@ export default function CheckoutScreen() {
       <View style={styles.centered}>
         <Text style={styles.successTitle}>Order Placed!</Text>
         <Text style={styles.successText}>Order #{orderResult.id}</Text>
-        <Text style={styles.successText}>Total: ${orderResult.total}</Text>
+        <Text style={styles.successText}>Total: {formatAmount(orderResult.total)}</Text>
         <Text style={styles.successText}>Status: {orderResult.status}</Text>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}` as any)}>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}`)}>
           <Text style={styles.backButtonText}>Back to Store</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders')} accessibilityRole="button">
           <Text style={styles.backButtonText}>View My Orders</Text>
         </TouchableOpacity>
       </View>
@@ -188,6 +232,14 @@ export default function CheckoutScreen() {
       </View>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          {priceNotes.length > 0 && (
+            <View style={styles.noticeCard} accessibilityRole="alert">
+              <Text style={styles.noticeTitle}>Your cart was updated</Text>
+              {priceNotes.map((n) => (
+                <Text key={n} style={styles.noticeText}>• {n}</Text>
+              ))}
+            </View>
+          )}
           <View style={styles.summaryCard}>
             <Text style={styles.summaryTitle}>Order Summary</Text>
             {items.map((item) => (
@@ -287,6 +339,9 @@ export default function CheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
+  noticeCard: { backgroundColor: '#FFF7ED', borderColor: '#B45309', borderWidth: 1, borderRadius: 10, padding: 12, marginBottom: 12 },
+  noticeTitle: { color: '#7C2D12', fontWeight: '700', marginBottom: 4 },
+  noticeText: { color: '#7C2D12', fontSize: 13, marginTop: 2 },
   wrapper: { flex: 1, backgroundColor: '#FFFFFF' },
   header: {
     backgroundColor: '#111111',

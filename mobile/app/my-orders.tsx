@@ -122,7 +122,7 @@ export default function MyOrdersScreen() {
 
   const handleLogout = async () => {
     await logoutSession('customer')
-    router.replace('/explore' as any)
+    router.replace('/explore')
   }
 
   if (!tokenLoaded || (loading && !data)) {
@@ -155,7 +155,7 @@ export default function MyOrdersScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">My Orders</Text>
         <View style={{ flexDirection: 'row', gap: 16 }}>
-          <TouchableOpacity onPress={() => router.push('/account?role=customer' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/account?role=customer')} accessibilityRole="button">
             <Text style={styles.headerLink}>Account</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout} accessibilityRole="button">

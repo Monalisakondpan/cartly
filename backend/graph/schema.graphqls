@@ -13,6 +13,8 @@ type Product {
 }
 type Query {
   products(storeId: ID!, search: String, categoryId: ID, limit: Int, offset: Int): [Product!]!
+  "Current price and stock of the products in a cart (at most 50). Products no longer for sale are left out."
+  cartProducts(storeSlug: String!, ids: [ID!]!): [Product!]!
 }
 input NewProduct {
   storeId: ID!
@@ -64,7 +66,6 @@ extend type Mutation {
 }
 type Store {
   id: ID!
-  userId: ID!
   name: String!
   slug: String!
   description: String
@@ -192,6 +193,11 @@ input NewOrder {
   idempotencyKey: String
   "Where to deliver the order. Required: without it the seller can't ship."
   shipping: ShippingAddressInput!
+  """
+  The total the customer was shown. If prices changed since then the order
+  is refused (CONFLICT), so nobody is charged a price they didn't see.
+  """
+  expectedTotal: Float
 }
 input ShippingAddressInput {
   fullName: String!
@@ -319,6 +325,16 @@ extend type Query {
 extend type Mutation {
   requestPasswordReset(emailAddress: String!, role: String!): Boolean!
   resetPassword(token: String!, newPassword: String!): Boolean!
+  "Confirms an email address with the link sent after registration."
+  verifyEmail(token: String!): Boolean!
+  "Sends a new confirmation link to the logged-in seller or customer (once a minute)."
+  resendVerificationEmail: Boolean!
+  """
+  Deletes the logged-in seller or customer account after checking the password.
+  A seller's open store is closed first. A customer's past orders stay for the
+  sellers' records, without the customer's name, phone or street address.
+  """
+  deleteMyAccount(password: String!): Boolean!
 }
 
 type CurrentUser {
@@ -326,9 +342,13 @@ type CurrentUser {
   email: String!
   role: String!
   name: String
+  "False until the account confirms its email address (always true for admins)."
+  emailVerified: Boolean!
 }
 
 extend type Query {
+  "Everything Cartly holds about the logged-in seller or customer, as a JSON document."
+  exportMyData: String!
   me: CurrentUser
 }
 

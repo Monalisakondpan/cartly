@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"net/textproto"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -142,5 +143,34 @@ func TestSender_DisabledSendsNothing(t *testing.T) {
 	s.Send(context.Background(), "a@b.co", Message{})
 	if called {
 		t.Error("sender without credentials must not send")
+	}
+}
+
+// A burst of emails waits in the queue instead of being dropped, and Drain
+// waits for all of them.
+func TestSendAsync_BurstIsQueuedNotDropped(t *testing.T) {
+	s := NewSender(Config{Host: "smtp.test", Port: "587", Username: "shop@cartly.test", Password: strings.Repeat("p", 2)})
+	var mu sync.Mutex
+	sent := 0
+	release := make(chan struct{})
+	s.send = func(context.Context, Config, string, []byte) error {
+		<-release // hold every worker busy so emails pile up in the queue
+		mu.Lock()
+		sent++
+		mu.Unlock()
+		return nil
+	}
+	const n = 50 // far more than the 10 workers
+	for i := 0; i < n; i++ {
+		s.SendAsync("a@b.co", Message{Subject: "hi", HTML: "x"}, "test")
+	}
+	close(release)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !s.Drain(ctx) {
+		t.Fatal("queue did not drain")
+	}
+	if sent != n {
+		t.Errorf("sent %d of %d emails", sent, n)
 	}
 }

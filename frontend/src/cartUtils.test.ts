@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { readCart, normalizeQuantity, cartTotalCents, formatMoney, orderItems, MAX_QUANTITY, addToCart, cartCount, orderKeyFor, clearOrderKey } from './cartUtils'
+import { readCart, normalizeQuantity, cartTotalCents, formatMoney, orderItems, MAX_QUANTITY, addToCart, cartCount, orderKeyFor, clearOrderKey, reconcileCart } from './cartUtils'
 
 describe('normalizeQuantity', () => {
   it('keeps whole numbers in range', () => {
@@ -97,5 +97,48 @@ describe('orderKeyFor', () => {
     const k = orderKeyFor('cart_s', [a])
     clearOrderKey('cart_s')
     expect(orderKeyFor('cart_s', [a])).not.toBe(k)
+  })
+})
+
+describe('reconcileCart', () => {
+  const cart = [
+    { id: '1', name: 'Mug', price: 10, quantity: 2 },
+    { id: '2', name: 'Plate', price: 5, quantity: 1 },
+    { id: '3', name: 'Bowl', price: 7, quantity: 1 },
+  ]
+
+  it('keeps an unchanged cart as it is, with no notes', () => {
+    const fresh = cart.map((i) => ({ id: i.id, name: i.name, price: i.price, stockQuantity: 9 }))
+    expect(reconcileCart(cart, fresh)).toEqual({ items: cart, notes: [] })
+  })
+
+  it('updates prices, caps quantities and removes what is gone or sold out', () => {
+    const { items, notes } = reconcileCart(cart, [
+      { id: '1', name: 'Mug', price: 12.5, stockQuantity: 1 },
+      { id: '3', name: 'Bowl', price: 7, stockQuantity: 0 },
+    ])
+    expect(items).toEqual([{ id: '1', name: 'Mug', price: 12.5, quantity: 1 }])
+    expect(notes).toEqual([
+      'Only 1 of Mug left: your quantity was lowered to 1.',
+      'The price of Mug changed from $10.00 to $12.50.',
+      'Plate is no longer for sale and was removed from your cart.',
+      'Bowl is sold out and was removed from your cart.',
+    ])
+  })
+})
+
+describe('randomId', () => {
+  it('makes a v4 UUID even where crypto.randomUUID is missing (plain HTTP pages)', async () => {
+    const { randomId } = await import('./cartUtils')
+    const original = crypto.randomUUID
+    try {
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
+      const a = randomId()
+      const b = randomId()
+      expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(a).not.toBe(b)
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true })
+    }
   })
 })

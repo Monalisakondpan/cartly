@@ -14,6 +14,8 @@ import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useRouter } from 'expo-router'
 import { saveSession } from '../session'
+import { errorMessage } from '../errors'
+import { type AuthPayload, required } from '../apiTypes'
 
 const REGISTER_MUTATION = gql`
   mutation Register(
@@ -83,8 +85,8 @@ export default function RegisterScreen() {
   const [errorMsg, setErrorMsg] = useState('')
 
   const [register, { loading: registering }] = useMutation(REGISTER_MUTATION)
-  const [login, { loading: loggingIn }] = useMutation(LOGIN_MUTATION)
-  const [registerCustomer, { loading: registeringCustomer }] = useMutation(REGISTER_CUSTOMER_MUTATION)
+  const [login, { loading: loggingIn }] = useMutation<{ login: AuthPayload }>(LOGIN_MUTATION)
+  const [registerCustomer, { loading: registeringCustomer }] = useMutation<{ registerCustomer: AuthPayload }>(REGISTER_CUSTOMER_MUTATION)
 
   const handleSellerRegister = async () => {
     setErrorMsg('')
@@ -98,11 +100,11 @@ export default function RegisterScreen() {
         variables: { email, password, firstName, lastName, mobileNumber, country, address },
       })
       const loginResult = await login({ variables: { email, password } })
-      const data: any = loginResult.data
-      await saveSession('owner', data.login.token, data.login.refreshToken)
+      const auth = required(loginResult.data?.login, 'Login')
+      await saveSession('owner', auth.token, auth.refreshToken)
       router.replace('/dashboard')
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 
@@ -116,11 +118,11 @@ export default function RegisterScreen() {
     const fullName = `${firstName} ${lastName}`.trim()
     try {
       const result = await registerCustomer({ variables: { email, password, fullName } })
-      const data: any = result.data
-      await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
-      router.replace('/explore' as any)
-    } catch (err: any) {
-      setErrorMsg(err.message)
+      const auth = required(result.data?.registerCustomer, 'Sign-up')
+      await saveSession('customer', auth.token, auth.refreshToken)
+      router.replace('/explore')
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 

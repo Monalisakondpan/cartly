@@ -1,0 +1,45 @@
+# Opens pull requests for vulnerable or outdated dependencies.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule:
+      interval: weekly
+    groups:
+      go-dependencies:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      web-dependencies:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    # Expo pins its own package versions: upgrade those with `npx expo install --fix`, not one by one.
+    directory: /mobile
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: 'expo*'
+      - dependency-name: 'react'
+      - dependency-name: 'react-dom'
+      - dependency-name: 'react-native*'
+      - dependency-name: '@expo/*'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /backend
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: docker
+    directory: /frontend
+    schedule:
+      interval: monthly

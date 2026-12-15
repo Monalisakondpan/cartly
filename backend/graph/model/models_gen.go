@@ -55,6 +55,8 @@ type CurrentUser struct {
 	Email string  `json:"email"`
 	Role  string  `json:"role"`
 	Name  *string `json:"name,omitempty"`
+	// False until the account confirms its email address (always true for admins).
+	EmailVerified bool `json:"emailVerified"`
 }
 
 type Customer struct {
@@ -107,6 +109,9 @@ type NewOrder struct {
 	IdempotencyKey *string           `json:"idempotencyKey,omitempty"`
 	// Where to deliver the order. Required: without it the seller can't ship.
 	Shipping *ShippingAddressInput `json:"shipping"`
+	// The total the customer was shown. If prices changed since then the order
+	// is refused (CONFLICT), so nobody is charged a price they didn't see.
+	ExpectedTotal *float64 `json:"expectedTotal,omitempty"`
 }
 
 type NewProduct struct {
@@ -249,7 +254,6 @@ type ShippingAddressInput struct {
 
 type Store struct {
 	ID          string  `json:"id"`
-	UserID      string  `json:"userId"`
 	Name        string  `json:"name"`
 	Slug        string  `json:"slug"`
 	Description *string `json:"description,omitempty"`

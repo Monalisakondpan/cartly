@@ -120,7 +120,7 @@ export default function ProductFormScreen() {
   const [deleteProduct, { loading: deleting }] = useMutation(DELETE_PRODUCT_MUTATION, {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
-  const [generateDescription, { loading: generating }] = useMutation(GENERATE_DESCRIPTION_MUTATION, {
+  const [generateDescription, { loading: generating }] = useMutation<{ generateProductDescription: string }>(GENERATE_DESCRIPTION_MUTATION, {
     context: { headers: { authorization: `Bearer ${token}` } },
   })
 
@@ -147,7 +147,7 @@ export default function ProductFormScreen() {
         uri: asset.uri,
         name: 'upload.jpg',
         type: 'image/jpeg',
-      } as any)
+      } as unknown as Blob)
 
       // The backend only accepts uploads from a logged-in store owner. Content-Type
       // is left unset so fetch adds the multipart boundary itself.
@@ -177,7 +177,7 @@ export default function ProductFormScreen() {
     }
     try {
       const result = await generateDescription({ variables: { name, keywords: keywords || null } })
-      const generated = (result.data as any)?.generateProductDescription
+      const generated = result.data?.generateProductDescription
       if (generated) setDescription(generated)
     } catch (err) {
       Alert.alert('Could not write a description', errorMessage(err))
@@ -221,8 +221,8 @@ export default function ProductFormScreen() {
         })
       }
       router.back()
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 

@@ -23,6 +23,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"strings"
+	"sync"
 	"time"
 
 	zlog "github.com/rs/zerolog/log"
@@ -57,7 +58,13 @@ type Sender struct {
 	attempts int
 	backoff  time.Duration
 	timeout  time.Duration
-	slots    chan struct{}
+	// queue holds emails waiting to be sent; workers send them one by one.
+	queue   chan job
+	start   sync.Once
+	pending sync.WaitGroup
+	// capture, when set, receives each message instead of a real send
+	// (tests only; see NewCapturingSender).
+	capture func(to string, msg Message)
 }
 
 func NewSender(cfg Config) *Sender {
@@ -67,8 +74,22 @@ func NewSender(cfg Config) *Sender {
 		attempts: 3,
 		backoff:  2 * time.Second,
 		timeout:  15 * time.Second,
-		slots:    make(chan struct{}, 10),
+		queue:    make(chan job, queueSize),
 	}
+}
+
+const (
+	// queueSize is how many emails can wait at once. A burst (a sale, many
+	// sign-ups) waits here instead of being dropped.
+	queueSize = 1000
+	// workers is how many emails are sent at the same time.
+	workers = 10
+)
+
+type job struct {
+	to   string
+	msg  Message
+	kind string
 }
 
 // Enabled reports whether SMTP credentials are configured.
@@ -98,6 +119,10 @@ func (s *Sender) Send(ctx context.Context, to string, msg Message) error {
 	if err := ValidAddress(to); err != nil {
 		return err
 	}
+	if s.capture != nil {
+		s.capture(to, msg)
+		return nil
+	}
 	raw, err := build(s.cfg.Username, to, msg)
 	if err != nil {
 		return err
@@ -119,29 +144,56 @@ func (s *Sender) Send(ctx context.Context, to string, msg Message) error {
 	return lastErr
 }
 
-// SendAsync sends in the background so a slow mail server never delays the
-// user's request. At most 10 sends run at once; beyond that the email is
-// dropped and logged rather than piling up goroutines.
+// SendAsync queues the email so a slow mail server never delays the
+// user's request. Up to queueSize emails wait while workers send them; only
+// if that many are already waiting is the email dropped, with an error log.
 func (s *Sender) SendAsync(to string, msg Message, kind string) {
 	if !s.Enabled() {
 		return
 	}
-	select {
-	case s.slots <- struct{}{}:
-	default:
-		zlog.Warn().Str("kind", kind).Msg("email queue full, email not sent")
-		return
-	}
-	go func() {
-		defer func() { <-s.slots }()
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		if err := s.Send(ctx, to, msg); err != nil {
-			zlog.Error().Err(err).Str("kind", kind).Msg("failed to send email")
-			return
+	s.start.Do(func() {
+		for range workers {
+			go s.work()
 		}
-		zlog.Info().Str("kind", kind).Msg("email sent")
-	}()
+	})
+	s.pending.Add(1)
+	select {
+	case s.queue <- job{to: to, msg: msg, kind: kind}:
+	default:
+		s.pending.Done()
+		zlog.Error().Str("kind", kind).Int("queued", len(s.queue)).Msg("email queue full, email not sent")
+	}
+}
+
+func (s *Sender) work() {
+	for j := range s.queue {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		if err := s.Send(ctx, j.to, j.msg); err != nil {
+			zlog.Error().Err(err).Str("kind", j.kind).Msg("failed to send email")
+		} else {
+			zlog.Info().Str("kind", j.kind).Msg("email sent")
+		}
+		cancel()
+		s.pending.Done()
+	}
+}
+
+// Drain waits until every queued email has been sent or ctx ends, so a
+// shutdown doesn't lose password-reset or order emails. It reports whether
+// the queue emptied in time.
+func (s *Sender) Drain(ctx context.Context) bool {
+	if s == nil {
+		return true
+	}
+	done := make(chan struct{})
+	go func() { s.pending.Wait(); close(done) }()
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		zlog.Warn().Int("queued", len(s.queue)).Msg("shutdown: emails still waiting were not sent")
+		return false
+	}
 }
 
 // temporary reports whether a failure is worth retrying: network errors
@@ -241,4 +293,19 @@ func smtpSend(ctx context.Context, cfg Config, to string, raw []byte) error {
 		return err
 	}
 	return c.Quit()
+}
+
+// Normalize puts an email address in its stored form: trimmed and in lower
+// case, so Ann@Example.com and ann@example.com are the same account.
+func Normalize(addr string) string {
+	return strings.ToLower(strings.TrimSpace(addr))
+}
+
+// NewCapturingSender returns a Sender that hands every message to capture
+// instead of sending it. Tests use it to read links the server emails.
+func NewCapturingSender(capture func(to string, msg Message)) *Sender {
+	s := NewSender(Config{Host: "capture.invalid", Port: "0", Username: "cartly@capture.invalid", Password: "-"})
+	s.send = func(_ context.Context, _ Config, to string, raw []byte) error { return nil }
+	s.capture = capture
+	return s
 }

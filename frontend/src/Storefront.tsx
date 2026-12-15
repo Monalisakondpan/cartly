@@ -1,4 +1,4 @@
-import { cartCount as countCart } from './cartUtils'
+import { cartCount as countCart, formatPrice } from './cartUtils'
 import { useParams, Link } from 'react-router-dom'
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@apollo/client/react'
@@ -272,7 +272,7 @@ function Storefront() {
                   <div style={{ padding: '16px' }}>
                     <h3 style={{ margin: '0 0 8px', fontSize: '16px' }}>{product.name}</h3>
                     <p style={{ margin: 0, color: 'var(--color-primary)', fontWeight: 700, fontSize: '20px' }}>
-                      ${product.price}
+                      ${formatPrice(product.price)}
                     </p>
                   </div>
                 </div>

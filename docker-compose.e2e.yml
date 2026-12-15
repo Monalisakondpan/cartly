@@ -1,0 +1,52 @@
+# End-to-end tests: the real website, API and database, driven by a real
+# browser (Playwright). Run with: bash e2e/run.sh
+#
+# The browser runs in its own container on the app's network. The website and
+# API get host names under one site (web.cartly.test, api.cartly.test), so the
+# SameSite=Strict refresh cookie works as it does on localhost. Nothing is
+# published on the host, so this never clashes with a running copy.
+services:
+  migrate:
+    environment:
+      RATE_LIMIT_PER_MINUTE: "6000"
+
+  api:
+    ports: !reset []
+    environment:
+      CORS_ORIGINS: http://web.cartly.test:8080
+      FRONTEND_URL: http://web.cartly.test:8080
+      UPLOAD_BASE_URL: http://api.cartly.test:8080
+      # One test browser sends every request from a single IP.
+      RATE_LIMIT_PER_MINUTE: "6000"
+      GROQ_API_KEY: ""
+      SMTP_EMAIL: ""
+      SMTP_PASSWORD: ""
+    networks:
+      default:
+        aliases: [api.cartly.test]
+
+  web:
+    ports: !reset []
+    build:
+      args:
+        VITE_API_URL: http://api.cartly.test:8080
+    networks:
+      default:
+        aliases: [web.cartly.test]
+
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.66.0-noble
+    working_dir: /e2e
+    environment:
+      BASE_URL: http://web.cartly.test:8080
+      API_URL: http://api.cartly.test:8080
+      CI: ${CI:-}
+    volumes:
+      - ./e2e:/e2e
+      - /e2e/node_modules
+    command: ["sh", "-c", "npm ci --no-audit --no-fund && node wait-for.mjs && npx playwright test"]
+    depends_on:
+      web:
+        condition: service_started
+      api:
+        condition: service_healthy

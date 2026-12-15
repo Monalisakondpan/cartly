@@ -37,6 +37,16 @@ var (
 <p>We received a request to reset your password. Click the button below to choose a new one.</p>
 <p style="text-align:center; margin: 24px 0;"><a href="{{.Link}}" style="` + button + `">Reset Password</a></p>
 <p style="color: #888; font-size: 13px;">This link will expire in 1 hour. If you didn't request this, you can safely ignore this email.</p>`)
+
+	statusTmpl = page(`<h2 style="color: #163832;">Your order #{{.OrderID}} {{.Headline}}</h2>
+<p>Hi {{.Name}},</p>
+<p>{{.Body}}</p>
+<p style="color: #888; font-size: 13px;">Store: {{.Store}}. You can see all your orders on the My Orders page.</p>`)
+
+	verifyTmpl = page(`<h2 style="color: #163832;">Confirm your email address</h2>
+<p>Please confirm that this is your email address, so you can open a store or place orders on Cartly.</p>
+<p style="text-align:center; margin: 24px 0;"><a href="{{.Link}}" style="` + button + `">Confirm Email</a></p>
+<p style="color: #888; font-size: 13px;">This link expires in 24 hours. If you didn't create a Cartly account, you can safely ignore this email.</p>`)
 )
 
 func render(t *template.Template, data any) string {
@@ -70,6 +80,37 @@ func PasswordReset(link string) Message {
 	return Message{
 		Subject: "Reset Your Cartly Password",
 		HTML:    render(resetTmpl, map[string]string{"Link": link}),
+	}
+}
+
+// orderStatusText is what each status change tells the customer.
+var orderStatusText = map[string][2]string{
+	"paid":      {"is confirmed", "The store has confirmed your payment and is preparing your order."},
+	"shipped":   {"is on its way", "Good news: the store has shipped your order."},
+	"delivered": {"was delivered", "Your order has been delivered. We hope you enjoy it!"},
+	"cancelled": {"was cancelled", "Your order was cancelled and you will not be charged for it. Items that were set aside went back into stock."},
+}
+
+// OrderStatus tells a customer their order moved to status. ok is false for
+// a status that sends no email.
+func OrderStatus(name, orderID, storeName, status string) (Message, bool) {
+	text, ok := orderStatusText[status]
+	if !ok {
+		return Message{}, false
+	}
+	return Message{
+		Subject: "Order #" + orderID + " " + text[0],
+		HTML: render(statusTmpl, map[string]string{
+			"Name": name, "OrderID": orderID, "Store": storeName, "Headline": text[0], "Body": text[1],
+		}),
+	}, true
+}
+
+// VerifyEmail carries the single-use link that confirms an address.
+func VerifyEmail(link string) Message {
+	return Message{
+		Subject: "Confirm your Cartly email address",
+		HTML:    render(verifyTmpl, map[string]string{"Link": link}),
 	}
 }
 

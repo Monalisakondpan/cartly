@@ -7,325 +7,47 @@ package graph
 
 import (
 	"cartly/backend/graph/model"
-	"cartly/backend/internal/ai"
-	"cartly/backend/internal/apperr"
-	"cartly/backend/internal/auth"
-	"cartly/backend/internal/email"
-	"cartly/backend/internal/money"
-	"cartly/backend/internal/session"
-	"cartly/backend/internal/shipping"
 	"context"
-	"errors"
-	"fmt"
-	"net/url"
-	"time"
-
-	pgx "github.com/jackc/pgx/v5"
-	zlog "github.com/rs/zerolog/log"
 )
 
 // CreateProduct is the resolver for the createProduct field.
 func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewProduct) (*model.Product, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	var storeOwner string
-	err := r.DB.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, input.StoreID).Scan(&storeOwner)
-	if err != nil || storeOwner != user.UserID {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
-	}
-
-	if err := validName("product name", &input.Name, 255); err != nil {
-		return nil, err
-	}
-	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
-	}
-	if err := validSlug(input.Slug); err != nil {
-		return nil, err
-	}
-	price, err := validPrice(input.Price)
-	if err != nil {
-		return nil, err
-	}
-	if err := validStock(input.StockQuantity); err != nil {
-		return nil, err
-	}
-	if err := r.checkCategory(ctx, input.CategoryID, input.StoreID); err != nil {
-		return nil, err
-	}
-	if err := r.checkImageURL(ctx, input.ImageURL, ""); err != nil {
-		return nil, err
-	}
-
-	var product model.Product
-	err = r.DB.QueryRow(ctx,
-		`INSERT INTO products (store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-      RETURNING id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams`,
-		input.StoreID, input.CategoryID, input.Name, input.Slug, input.Description, price.String(), input.StockQuantity, input.ImageURL, input.WeightGrams).Scan(
-		&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams,
-	)
-	if err != nil {
-		return nil, err
-	}
-	suggested := shipping.SuggestPackage(product.WeightGrams)
-	product.SuggestedPackage = &suggested
-	return &product, nil
+	return r.createProduct(ctx, input)
 }
 
 // Register is the resolver for the register field.
 func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInput) (*model.AuthUser, error) {
-	if err := email.ValidAddress(input.Email); err != nil {
-		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
-	}
-	if err := auth.ValidatePassword(input.Password); err != nil {
-		return nil, err
-	}
-	hashedPassword, err := auth.HashPassword(input.Password)
-	if err != nil {
-		return nil, err
-	}
-	var user model.AuthUser
-	err = r.DB.QueryRow(ctx,
-		`INSERT INTO users (email, password_hash, role, first_name, last_name, mobile_number, country, address)
-		 VALUES ($1, $2, 'owner', $3, $4, $5, $6, $7)
-		 RETURNING id, email, role, first_name, last_name, mobile_number, country, address`,
-		input.Email, hashedPassword, input.FirstName, input.LastName, input.MobileNumber, input.Country, input.Address,
-	).Scan(&user.ID, &user.Email, &user.Role, &user.FirstName, &user.LastName, &user.MobileNumber, &user.Country, &user.Address)
-	if err != nil {
-		return nil, err
-	}
-
-	r.Mailer.SendAsync(user.Email, r.Mailer.Welcome(input.FirstName, "/login"), "welcome")
-
-	return &user, nil
+	return r.register(ctx, input)
 }
 
 // Login is the resolver for the login field.
 func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*model.AuthPayload, error) {
-	if err := r.checkLoginLock(ctx, "owner", input.Email); err != nil {
-		return nil, err
-	}
-	var user model.AuthUser
-	var passwordHash string
-	var suspended bool
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, role, password_hash, suspended_at IS NOT NULL FROM users WHERE email = $1`,
-		input.Email,
-	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash, &suspended)
-	if err != nil {
-		burnPasswordCheck(input.Password)
-		r.recordLoginFailure(ctx, "owner", input.Email)
-		return nil, errInvalidLogin
-	}
-	if !auth.CheckPassword(input.Password, passwordHash) {
-		r.recordLoginFailure(ctx, "owner", input.Email)
-		return nil, errInvalidLogin
-	}
-	r.clearLoginFailures(ctx, "owner", input.Email)
-	// Said only after a correct password, so it reveals nothing to a guesser.
-	if suspended {
-		return nil, ErrSuspended
-	}
-	token, err := auth.GenerateToken(user.ID, user.Role, r.Config.JWTSecret)
-	if err != nil {
-		return nil, err
-	}
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-	if err := auth.StoreRefreshToken(ctx, r.DB, refreshToken, user.ID, user.Role); err != nil {
-		return nil, err
-	}
-	return &model.AuthPayload{
-		Token:        token,
-		RefreshToken: handOverRefreshToken(ctx, user.Role, refreshToken),
-		User:         &user,
-	}, nil
+	return r.login(ctx, input)
 }
 
 // CreateStore is the resolver for the createStore field.
 func (r *mutationResolver) CreateStore(ctx context.Context, input model.NewStore) (*model.Store, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-	if err := validName("store name", &input.Name, 255); err != nil {
-		return nil, err
-	}
-	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
-	}
-	if err := validSlug(input.Slug); err != nil {
-		return nil, err
-	}
-
-	var store model.Store
-	err := r.DB.QueryRow(ctx,
-		`INSERT INTO stores (user_id, name, slug, description)
-		 VALUES ($1, $2, $3, $4)
-		 RETURNING id, user_id, name, slug, description`,
-		user.UserID, input.Name, input.Slug, input.Description,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
-	if err != nil {
-		return nil, err
-	}
-	return &store, nil
+	return r.createStore(ctx, input)
 }
 
 // UpdateStore is the resolver for the updateStore field.
 func (r *mutationResolver) UpdateStore(ctx context.Context, input model.UpdateStoreInput) (*model.Store, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-	if input.Name != nil {
-		if err := validName("store name", input.Name, 255); err != nil {
-			return nil, err
-		}
-	}
-	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
-	}
-	if input.Slug != nil {
-		if err := validSlug(*input.Slug); err != nil {
-			return nil, err
-		}
-	}
-
-	var store model.Store
-	err := r.DB.QueryRow(ctx,
-		`UPDATE stores
-		 SET name = COALESCE($1, name),
-		     slug = COALESCE($2, slug),
-		     description = COALESCE($3, description)
-		 WHERE user_id = $4
-		 RETURNING id, user_id, name, slug, description`,
-		input.Name, input.Slug, input.Description, user.UserID,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
-	if err != nil {
-		return nil, apperr.New(apperr.NotFound, "store not found or update failed")
-	}
-	return &store, nil
+	return r.updateStore(ctx, input)
 }
 
 // UpdateProduct is the resolver for the updateProduct field.
 func (r *mutationResolver) UpdateProduct(ctx context.Context, id string, input model.UpdateProductInput) (*model.Product, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-	if input.Name != nil {
-		if err := validName("product name", input.Name, 255); err != nil {
-			return nil, err
-		}
-	}
-	if input.Description != nil && len(*input.Description) > 1000 {
-		return nil, apperr.New(apperr.BadInput, "description must be 1000 characters or fewer")
-	}
-	if input.Slug != nil {
-		if err := validSlug(*input.Slug); err != nil {
-			return nil, err
-		}
-	}
-	var newPrice *string
-	if input.Price != nil {
-		price, err := validPrice(*input.Price)
-		if err != nil {
-			return nil, err
-		}
-		s := price.String()
-		newPrice = &s
-	}
-	if input.StockQuantity != nil {
-		if err := validStock(*input.StockQuantity); err != nil {
-			return nil, err
-		}
-	}
-	if input.CategoryID != nil {
-		storeID, err := r.ownedProductStore(ctx, user.UserID, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := r.checkCategory(ctx, input.CategoryID, storeID); err != nil {
-			return nil, err
-		}
-	}
-	if err := r.checkImageURL(ctx, input.ImageURL, id); err != nil {
-		return nil, err
-	}
-
-	var product model.Product
-	err := r.DB.QueryRow(ctx,
-		`UPDATE products p
-		 SET name = COALESCE($1, p.name),
-		     category_id = COALESCE($2, p.category_id),
-		     slug = COALESCE($3, p.slug),
-		     description = COALESCE($4, p.description),
-		     price = COALESCE($5, p.price),
-		     stock_quantity = COALESCE($6, p.stock_quantity),
-		     image_url = COALESCE($7, p.image_url),
-		     weight_grams = COALESCE($8, p.weight_grams)
-		 FROM stores s
-		 WHERE p.store_id = s.id
-		   AND p.id = $9
-		   AND s.user_id = $10
-		   AND p.archived_at IS NULL
-		 RETURNING p.id, p.store_id, p.category_id, p.name, p.slug, p.description, p.price, p.stock_quantity, p.image_url, p.weight_grams`,
-		input.Name, input.CategoryID, input.Slug, input.Description, newPrice, input.StockQuantity, input.ImageURL, input.WeightGrams, id, user.UserID,
-	).Scan(&product.ID, &product.StoreID, &product.CategoryID, &product.Name, &product.Slug, &product.Description, &product.Price, &product.StockQuantity, &product.ImageURL, &product.WeightGrams)
-	if err != nil {
-		return nil, apperr.New(apperr.NotFound, "product not found or unauthorized")
-	}
-	suggested := shipping.SuggestPackage(product.WeightGrams)
-	product.SuggestedPackage = &suggested
-	return &product, nil
+	return r.updateProduct(ctx, id, input)
 }
 
 // DeleteProduct is the resolver for the deleteProduct field.
 func (r *mutationResolver) DeleteProduct(ctx context.Context, id string) (bool, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	return r.removeProduct(ctx, user.UserID, id)
+	return r.deleteProduct(ctx, id)
 }
 
 // CreateCategory is the resolver for the createCategory field.
 func (r *mutationResolver) CreateCategory(ctx context.Context, input model.NewCategory) (*model.Category, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	var storeOwner string
-	err := r.DB.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1`, input.StoreID).Scan(&storeOwner)
-	if err != nil || storeOwner != user.UserID {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: you do not own this store")
-	}
-	if err := validName("category name", &input.Name, 100); err != nil {
-		return nil, err
-	}
-	if err := validSlug(input.Slug); err != nil {
-		return nil, err
-	}
-
-	var category model.Category
-	err = r.DB.QueryRow(ctx,
-		`INSERT INTO categories (store_id, name, slug)
-		 VALUES ($1, $2, $3)
-		 RETURNING id, store_id, name, slug`,
-		input.StoreID, input.Name, input.Slug,
-	).Scan(&category.ID, &category.StoreID, &category.Name, &category.Slug)
-	if err != nil {
-		return nil, err
-	}
-	return &category, nil
+	return r.createCategory(ctx, input)
 }
 
 // UpdateCategory is the resolver for the updateCategory field.
@@ -340,480 +62,62 @@ func (r *mutationResolver) DeleteCategory(ctx context.Context, id string) (bool,
 
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
-	if err := email.ValidAddress(input.Email); err != nil {
-		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
-	}
-	if err := auth.ValidatePassword(input.Password); err != nil {
-		return nil, err
-	}
-	hashedPassword, err := auth.HashPassword(input.Password)
-	if err != nil {
-		return nil, err
-	}
-
-	tx, err := r.DB.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-
-	var customer model.Customer
-	err = tx.QueryRow(ctx,
-		`INSERT INTO customers (email, password_hash, full_name)
-		 VALUES ($1, $2, $3)
-		 RETURNING id, email, full_name`,
-		input.Email, hashedPassword, input.FullName,
-	).Scan(&customer.ID, &customer.Email, &customer.FullName)
-	if err != nil {
-		return nil, err
-	}
-
-	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
-	if err != nil {
-		return nil, err
-	}
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-	if err := auth.StoreRefreshToken(ctx, tx, refreshToken, customer.ID, "customer"); err != nil {
-		return nil, err
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-
-	r.Mailer.SendAsync(customer.Email, r.Mailer.Welcome(input.FullName, "/login"), "welcome")
-
-	return &model.CustomerAuthPayload{
-		Token:        token,
-		RefreshToken: handOverRefreshToken(ctx, "customer", refreshToken),
-		Customer:     &customer,
-	}, nil
+	return r.registerCustomer(ctx, input)
 }
 
 // LoginCustomer is the resolver for the loginCustomer field.
 func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginCustomerInput) (*model.CustomerAuthPayload, error) {
-	if err := r.checkLoginLock(ctx, "customer", input.Email); err != nil {
-		return nil, err
-	}
-	var customer model.Customer
-	var passwordHash string
-	var suspended bool
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, full_name, password_hash, suspended_at IS NOT NULL FROM customers WHERE email = $1`,
-		input.Email,
-	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash, &suspended)
-	if err != nil {
-		burnPasswordCheck(input.Password)
-		r.recordLoginFailure(ctx, "customer", input.Email)
-		return nil, errInvalidLogin
-	}
-	if !auth.CheckPassword(input.Password, passwordHash) {
-		r.recordLoginFailure(ctx, "customer", input.Email)
-		return nil, errInvalidLogin
-	}
-	r.clearLoginFailures(ctx, "customer", input.Email)
-	if suspended {
-		return nil, ErrSuspended
-	}
-	token, err := auth.GenerateToken(customer.ID, "customer", r.Config.JWTSecret)
-	if err != nil {
-		return nil, err
-	}
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-	if err := auth.StoreRefreshToken(ctx, r.DB, refreshToken, customer.ID, "customer"); err != nil {
-		return nil, err
-	}
-	return &model.CustomerAuthPayload{
-		Token:        token,
-		RefreshToken: handOverRefreshToken(ctx, "customer", refreshToken),
-		Customer:     &customer,
-	}, nil
+	return r.loginCustomer(ctx, input)
 }
 
 // CreateOrder is the resolver for the createOrder field.
 func (r *mutationResolver) CreateOrder(ctx context.Context, input model.NewOrder) (*model.Order, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "customer" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
-	}
-
-	hasKey := input.IdempotencyKey != nil && *input.IdempotencyKey != ""
-	if hasKey {
-		existing, err := findOrderByIdempotencyKey(ctx, r.DB, user.UserID, *input.IdempotencyKey)
-		if err != nil || existing != nil {
-			return existing, err
-		}
-	}
-
-	tx, err := r.DB.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-
-	if err := validOrderItems(input.Items); err != nil {
-		return nil, err
-	}
-	ship := input.Shipping
-	if err := validShipping(ship); err != nil {
-		return nil, err
-	}
-	var storeOpen bool
-	if err := tx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM stores WHERE id = $1 AND closed_at IS NULL AND `+ownerNotSuspended+`)`,
-		input.StoreID).Scan(&storeOpen); err != nil {
-		return nil, err
-	}
-	if !storeOpen {
-		return nil, apperr.New(apperr.NotFound, "this store is not taking orders")
-	}
-
-	type lineItem struct {
-		productID string
-		quantity  int32
-		price     money.Cents
-	}
-	var lineItems []lineItem
-	var total money.Cents
-
-	// Lock rows in a fixed order (by product ID) so two orders for the same
-	// products can never deadlock waiting on each other.
-	for _, item := range sortedByProduct(input.Items) {
-		// Check and decrement stock in one statement. The row lock makes
-		// concurrent orders for the last item queue up: the first succeeds,
-		// the next sees stock 0 and fails, so stock can never go negative.
-		var priceText string
-		err := tx.QueryRow(ctx,
-			`UPDATE products SET stock_quantity = stock_quantity - $1
-			 WHERE id = $2 AND store_id = $3 AND stock_quantity >= $1 AND archived_at IS NULL
-			 RETURNING price::text`,
-			item.Quantity, item.ProductID, input.StoreID,
-		).Scan(&priceText)
-		if errors.Is(err, pgx.ErrNoRows) {
-			var stock int32
-			err := tx.QueryRow(ctx,
-				`SELECT stock_quantity FROM products WHERE id = $1 AND store_id = $2 AND archived_at IS NULL`,
-				item.ProductID, input.StoreID,
-			).Scan(&stock)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil, apperr.New(apperr.NotFound, "product not found: %s", item.ProductID)
-			}
-			if err != nil {
-				return nil, err
-			}
-			return nil, apperr.New(apperr.Conflict, "insufficient stock for product %s: requested %d, available %d", item.ProductID, item.Quantity, stock)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("failed to update stock for product %s: %w", item.ProductID, err)
-		}
-
-		price, err := money.Parse(priceText)
-		if err != nil {
-			return nil, fmt.Errorf("product %s has an unreadable price %q: %w", item.ProductID, priceText, err)
-		}
-		line, err := price.Mul(int64(item.Quantity))
-		if err == nil {
-			total, err = total.Add(line)
-		}
-		if err != nil {
-			return nil, apperr.New(apperr.BadInput, "order total is too large")
-		}
-		lineItems = append(lineItems, lineItem{productID: item.ProductID, quantity: item.Quantity, price: price})
-	}
-
-	var order model.Order
-	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (store_id, customer_id, status, total, idempotency_key,
-		     ship_full_name, ship_phone, ship_line1, ship_line2, ship_city, ship_postal_code, ship_country)
-		 VALUES ($1, $2, 'pending', $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		 RETURNING id, store_id, customer_id, status, total`,
-		input.StoreID, user.UserID, total.String(), input.IdempotencyKey,
-		ship.FullName, ship.Phone, ship.Line1, ship.Line2, ship.City, ship.PostalCode, ship.Country,
-	).Scan(&order.ID, &order.StoreID, &order.CustomerID, &order.Status, &order.Total)
-	if hasKey && isDuplicateIdempotencyKey(err) {
-		// The same checkout was submitted twice at once and the other request
-		// won. Undo this attempt (including its stock changes) and return the
-		// order that was placed, if it is this customer's.
-		tx.Rollback(ctx)
-		existing, ferr := findOrderByIdempotencyKey(ctx, r.DB, user.UserID, *input.IdempotencyKey)
-		if ferr != nil {
-			return nil, ferr
-		}
-		if existing == nil {
-			return nil, err // key belongs to someone else: CONFLICT via the presenter
-		}
-		return existing, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	for _, li := range lineItems {
-		var oi model.OrderItem
-		err := tx.QueryRow(ctx,
-			`INSERT INTO order_items (order_id, product_id, quantity, price_at_purchase)
-			 VALUES ($1, $2, $3, $4)
-			 RETURNING id, product_id, quantity, price_at_purchase`,
-			order.ID, li.productID, li.quantity, li.price.String(),
-		).Scan(&oi.ID, &oi.ProductID, &oi.Quantity, &oi.PriceAtPurchase)
-		if err != nil {
-			return nil, err
-		}
-		order.Items = append(order.Items, &oi)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
-	}
-
-	order.Shipping = &model.ShippingAddress{
-		FullName: ship.FullName, Phone: ship.Phone, Line1: ship.Line1, Line2: ship.Line2,
-		City: ship.City, PostalCode: ship.PostalCode, Country: ship.Country,
-	}
-
-	var customerEmail, customerName string
-	if emailErr := r.DB.QueryRow(ctx, `SELECT email, full_name FROM customers WHERE id = $1`, user.UserID).Scan(&customerEmail, &customerName); emailErr == nil {
-		order.CustomerEmail = &customerEmail
-		r.Mailer.SendAsync(customerEmail, email.OrderConfirmation(customerName, order.ID, total.String()), "order_confirmation")
-	}
-
-	return &order, nil
+	return r.createOrder(ctx, input)
 }
 
 // UpdateOrderStatus is the resolver for the updateOrderStatus field.
 func (r *mutationResolver) UpdateOrderStatus(ctx context.Context, orderID string, input model.UpdateOrderStatusInput) (*model.Order, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-	return r.changeOrderStatus(ctx, orderActor{role: "owner", id: user.UserID}, orderID, input.Status)
+	return r.updateOrderStatus(ctx, orderID, input)
 }
 
 // CancelMyOrder is the resolver for the cancelMyOrder field.
 func (r *mutationResolver) CancelMyOrder(ctx context.Context, orderID string) (*model.Order, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "customer" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
-	}
-	return r.changeOrderStatus(ctx, orderActor{role: "customer", id: user.UserID}, orderID, "cancelled")
+	return r.cancelMyOrder(ctx, orderID)
 }
 
 // GenerateProductDescription is the resolver for the generateProductDescription field.
 func (r *mutationResolver) GenerateProductDescription(ctx context.Context, name string, keywords *string) (string, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return "", apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	keywordStr := ""
-	if keywords != nil {
-		keywordStr = *keywords
-	}
-
-	description, err := ai.GenerateProductDescription(r.Config.GroqAPIKey, name, keywordStr)
-	if err != nil {
-		zlog.Error().Err(err).Msg("product description generation failed")
-		return "", apperr.New(apperr.Unavailable, "could not generate a description, please try again later")
-	}
-
-	return description, nil
+	return r.generateProductDescription(ctx, name, keywords)
 }
 
 // DeleteStore is the resolver for the deleteStore field.
 func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	tx, err := r.DB.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback(ctx)
-
-	var storeID string
-	if err := tx.QueryRow(ctx, `SELECT id FROM stores WHERE user_id = $1`, user.UserID).Scan(&storeID); err != nil {
-		return false, apperr.New(apperr.NotFound, "store not found")
-	}
-	// Closed, not deleted: the orders stay for the customers and the records.
-	cancelled, err := closeStore(ctx, tx, storeID)
-	if err != nil {
-		return false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
-	}
-	zlog.Info().Str("store_id", storeID).Int64("orders_cancelled", cancelled).Msg("store closed by its seller")
-	return true, nil
+	return r.deleteStore(ctx)
 }
 
 // LoginAdmin is the resolver for the loginAdmin field.
 func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdminInput) (*model.AdminAuthPayload, error) {
-	if err := r.checkLoginLock(ctx, "admin", input.Email); err != nil {
-		return nil, err
-	}
-	var admin model.Admin
-	var passwordHash string
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, password_hash FROM admins WHERE email = $1`,
-		input.Email,
-	).Scan(&admin.ID, &admin.Email, &passwordHash)
-	if err != nil {
-		burnPasswordCheck(input.Password)
-		r.recordLoginFailure(ctx, "admin", input.Email)
-		return nil, errInvalidLogin
-	}
-	if !auth.CheckPassword(input.Password, passwordHash) {
-		r.recordLoginFailure(ctx, "admin", input.Email)
-		return nil, errInvalidLogin
-	}
-	r.clearLoginFailures(ctx, "admin", input.Email)
-	token, err := auth.GenerateToken(admin.ID, "admin", r.Config.JWTSecret)
-	if err != nil {
-		return nil, err
-	}
-	refreshToken, err := auth.GenerateRefreshToken()
-	if err != nil {
-		return nil, err
-	}
-	if err := auth.StoreRefreshToken(ctx, r.DB, refreshToken, admin.ID, "admin"); err != nil {
-		return nil, err
-	}
-	return &model.AdminAuthPayload{
-		Token:        token,
-		RefreshToken: handOverRefreshToken(ctx, "admin", refreshToken),
-		Admin:        &admin,
-	}, nil
+	return r.loginAdmin(ctx, input)
 }
 
 // AdminDeleteStore is the resolver for the adminDeleteStore field.
 func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string) (bool, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return false, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	tx, err := r.DB.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback(ctx)
-
-	var ownerID *string
-	if err := tx.QueryRow(ctx, `SELECT user_id FROM stores WHERE id = $1 AND closed_at IS NULL`, storeID).Scan(&ownerID); err != nil {
-		return false, apperr.New(apperr.NotFound, "store not found")
-	}
-	// The store is closed and its orders kept; only the seller's account
-	// is deleted, and its sessions ended.
-	cancelled, err := closeStore(ctx, tx, storeID)
-	if err != nil {
-		return false, err
-	}
-	if ownerID != nil {
-		if err := auth.RevokeAllRefreshTokens(ctx, tx, *ownerID, "owner"); err != nil {
-			return false, err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, *ownerID); err != nil {
-			return false, err
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
-	}
-	zlog.Info().Str("store_id", storeID).Str("admin_id", user.UserID).Int64("orders_cancelled", cancelled).
-		Msg("store closed and seller account deleted by admin")
-	return true, nil
+	return r.adminDeleteStore(ctx, storeID)
 }
 
 // RefreshToken is the resolver for the refreshToken field.
 func (r *mutationResolver) RefreshToken(ctx context.Context, refreshToken *string, role *string) (*model.RefreshPayload, error) {
-	raw, cookieRole, err := refreshTokenFrom(ctx, refreshToken, role)
-	if err != nil {
-		return nil, err
-	}
-	subjectID, subjectRole, newRefreshToken, err := auth.RotateRefreshToken(ctx, r.DB, raw)
-	if err != nil {
-		if errors.Is(err, auth.ErrRefreshTokenReuse) {
-			zlog.Warn().Str("subject_id", subjectID).Str("role", subjectRole).Msg("refresh token reuse detected, all sessions revoked")
-		}
-		if errors.Is(err, auth.ErrInvalidRefreshToken) || errors.Is(err, auth.ErrRefreshTokenReuse) {
-			if cookieRole != "" {
-				session.ClearRefreshCookie(ctx, cookieRole) // the session is over
-			}
-			return nil, err
-		}
-		zlog.Error().Err(err).Msg("refresh token rotation failed")
-		return nil, apperr.New(apperr.Unavailable, "could not refresh your session, please log in again")
-	}
-
-	// Suspension revokes every refresh token; this also catches a refresh
-	// that raced with it.
-	if suspended, err := r.isSuspended(ctx, subjectRole, subjectID); err != nil {
-		return nil, err
-	} else if suspended {
-		if err := auth.RevokeAllRefreshTokens(ctx, r.DB, subjectID, subjectRole); err != nil {
-			return nil, err
-		}
-		if cookieRole != "" {
-			session.ClearRefreshCookie(ctx, cookieRole)
-		}
-		return nil, ErrSuspended
-	}
-
-	newToken, err := auth.GenerateToken(subjectID, subjectRole, r.Config.JWTSecret)
-	if err != nil {
-		return nil, err
-	}
-	if cookieRole != "" && cookieRole != subjectRole {
-		session.ClearRefreshCookie(ctx, cookieRole)
-	}
-
-	return &model.RefreshPayload{
-		Token:        newToken,
-		RefreshToken: handOverRefreshToken(ctx, subjectRole, newRefreshToken),
-	}, nil
+	return r.refreshToken(ctx, refreshToken, role)
 }
 
 // Logout is the resolver for the logout field.
 func (r *mutationResolver) Logout(ctx context.Context, refreshToken *string, role *string) (bool, error) {
-	raw, cookieRole, err := refreshTokenFrom(ctx, refreshToken, role)
-	if err != nil {
-		return false, err
-	}
-	if cookieRole != "" {
-		session.ClearRefreshCookie(ctx, cookieRole)
-	}
-	if raw == "" {
-		return true, nil // no session on this device
-	}
-	// Always succeed, so this endpoint can't be used to test whether a token exists.
-	if err := auth.RevokeRefreshToken(ctx, r.DB, raw); err != nil {
-		zlog.Error().Err(err).Msg("logout: could not revoke refresh token")
-		return false, apperr.New(apperr.Unavailable, "could not log out, please try again")
-	}
-	return true, nil
+	return r.logout(ctx, refreshToken, role)
 }
 
 // LogoutAllDevices is the resolver for the logoutAllDevices field.
 func (r *mutationResolver) LogoutAllDevices(ctx context.Context) (bool, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		return false, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in")
-	}
-	if err := auth.RevokeAllRefreshTokens(ctx, r.DB, user.UserID, user.Role); err != nil {
-		zlog.Error().Err(err).Msg("logoutAllDevices: could not revoke sessions")
-		return false, apperr.New(apperr.Unavailable, "could not log out other devices, please try again")
-	}
-	session.ClearRefreshCookie(ctx, user.Role)
-	zlog.Info().Str("subject_id", user.UserID).Str("role", user.Role).Msg("all sessions revoked by user")
-	return true, nil
+	return r.logoutAllDevices(ctx)
 }
 
 // ChangePassword is the resolver for the changePassword field.
@@ -823,120 +127,27 @@ func (r *mutationResolver) ChangePassword(ctx context.Context, currentPassword s
 
 // RequestPasswordReset is the resolver for the requestPasswordReset field.
 func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddress string, role string) (bool, error) {
-	var subjectID string
-	var tableName string
-
-	switch role {
-	case "owner":
-		tableName = "users"
-	case "customer":
-		tableName = "customers"
-	case "admin":
-		tableName = "admins"
-	default:
-		return false, apperr.New(apperr.BadInput, "invalid role")
-	}
-
-	// Unknown emails get the same "true" answer as real ones, so this form
-	// can't be used to find out who has an account.
-	query := fmt.Sprintf(`SELECT id FROM %s WHERE email = $1`, tableName)
-	err := r.DB.QueryRow(ctx, query, emailAddress).Scan(&subjectID)
-	if err != nil {
-		return true, nil
-	}
-
-	// One email per account per minute, so the form can't flood an inbox.
-	recent, err := auth.RecentResetRequested(ctx, r.DB, subjectID, role)
-	if err != nil {
-		return false, err
-	}
-	if recent {
-		return true, nil
-	}
-
-	resetToken, err := auth.GenerateResetToken()
-	if err != nil {
-		return false, err
-	}
-	if err := auth.StoreResetToken(ctx, r.DB, resetToken, subjectID, role); err != nil {
-		return false, err
-	}
-
-	resetLink := fmt.Sprintf("%s/reset-password?token=%s&role=%s",
-		r.Config.FrontendURL, url.QueryEscape(resetToken), url.QueryEscape(role))
-	r.Mailer.SendAsync(emailAddress, email.PasswordReset(resetLink), "password_reset")
-
-	return true, nil
+	return r.requestPasswordReset(ctx, emailAddress, role)
 }
 
 // ResetPassword is the resolver for the resetPassword field.
 func (r *mutationResolver) ResetPassword(ctx context.Context, token string, newPassword string) (bool, error) {
-	// Check the new password before touching the link, so a rejected password
-	// doesn't use up the user's reset link.
-	if err := auth.ValidatePassword(newPassword); err != nil {
-		return false, err
-	}
-	hashedPassword, err := auth.HashPassword(newPassword)
-	if err != nil {
-		return false, err
-	}
+	return r.resetPassword(ctx, token, newPassword)
+}
 
-	// Consuming the link, changing the password and ending old sessions happen
-	// in one transaction: all of it takes effect, or none of it does.
-	tx, err := r.DB.Begin(ctx)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback(ctx)
+// VerifyEmail is the resolver for the verifyEmail field.
+func (r *mutationResolver) VerifyEmail(ctx context.Context, token string) (bool, error) {
+	return r.verifyEmail(ctx, token)
+}
 
-	subjectID, role, err := auth.ConsumeResetToken(ctx, tx, token)
-	if err != nil {
-		if errors.Is(err, auth.ErrInvalidResetToken) {
-			return false, err
-		}
-		zlog.Error().Err(err).Msg("reset password: could not consume token")
-		return false, apperr.New(apperr.Unavailable, "could not reset your password, please try again")
-	}
+// ResendVerificationEmail is the resolver for the resendVerificationEmail field.
+func (r *mutationResolver) ResendVerificationEmail(ctx context.Context) (bool, error) {
+	return r.resendVerificationEmail(ctx)
+}
 
-	var tableName string
-	switch role {
-	case "owner":
-		tableName = "users"
-	case "customer":
-		tableName = "customers"
-	case "admin":
-		tableName = "admins"
-	default:
-		return false, auth.ErrInvalidResetToken
-	}
-
-	// tableName comes from the fixed switch above, never from user input.
-	query := fmt.Sprintf(`UPDATE %s SET password_hash = $1 WHERE id = $2 RETURNING email`, tableName)
-	var accountEmail string
-	err = tx.QueryRow(ctx, query, hashedPassword, subjectID).Scan(&accountEmail)
-	if errors.Is(err, pgx.ErrNoRows) {
-		// The account was deleted after the link was sent.
-		return false, auth.ErrInvalidResetToken
-	}
-	if err != nil {
-		zlog.Error().Err(err).Msg("reset password: could not update password")
-		return false, apperr.New(apperr.Unavailable, "could not reset your password, please try again")
-	}
-	// A reset proves the owner controls the email, so a login lock is lifted.
-	if _, err := tx.Exec(ctx, `DELETE FROM login_attempts WHERE role = $1 AND email_hash = $2`, role, loginKey(accountEmail)); err != nil {
-		return false, err
-	}
-
-	// The old password may be known to someone else, so every existing
-	// session of this account is ended.
-	if err := auth.RevokeAllRefreshTokens(ctx, tx, subjectID, role); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
-	}
-	zlog.Info().Str("subject_id", subjectID).Str("role", role).Msg("password reset completed, sessions revoked")
-	return true, nil
+// DeleteMyAccount is the resolver for the deleteMyAccount field.
+func (r *mutationResolver) DeleteMyAccount(ctx context.Context, password string) (bool, error) {
+	return r.deleteMyAccount(ctx, password)
 }
 
 // AdminSetAccountSuspended is the resolver for the adminSetAccountSuspended field.
@@ -956,433 +167,82 @@ func (r *mutationResolver) ReviewAgentProposal(ctx context.Context, proposalID s
 
 // Products is the resolver for the products field.
 func (r *queryResolver) Products(ctx context.Context, storeID string, search *string, categoryID *string, limit *int32, offset *int32) ([]*model.Product, error) {
-	pageLimit, pageOffset, err := productPage(limit, offset)
-	if err != nil {
-		return nil, err
-	}
+	return r.products(ctx, storeID, search, categoryID, limit, offset)
+}
 
-	query := `SELECT id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams
-	          FROM products WHERE store_id = $1 AND archived_at IS NULL`
-	args := []interface{}{storeID}
-	argPos := 2
-
-	if search != nil && len(*search) > MaxSearchLength {
-		return nil, apperr.New(apperr.BadInput, "search must be at most %d characters", MaxSearchLength)
-	}
-	if search != nil && *search != "" {
-		query += fmt.Sprintf(` AND name ILIKE $%d ESCAPE '\'`, argPos)
-		args = append(args, "%"+likeEscape(*search)+"%")
-		argPos++
-	}
-
-	if categoryID != nil {
-		query += fmt.Sprintf(" AND category_id = $%d", argPos)
-		args = append(args, *categoryID)
-		argPos++
-	}
-
-	query += fmt.Sprintf(" ORDER BY id LIMIT $%d OFFSET $%d", argPos, argPos+1)
-	args = append(args, pageLimit, pageOffset)
-
-	rows, err := r.DB.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var products []*model.Product
-	for rows.Next() {
-		var p model.Product
-		if err := rows.Scan(
-			&p.ID, &p.StoreID, &p.CategoryID, &p.Name, &p.Slug,
-			&p.Description, &p.Price, &p.StockQuantity, &p.ImageURL, &p.WeightGrams,
-		); err != nil {
-			return nil, err
-		}
-		suggested := shipping.SuggestPackage(p.WeightGrams)
-		p.SuggestedPackage = &suggested
-		products = append(products, &p)
-	}
-	return products, nil
+// CartProducts is the resolver for the cartProducts field.
+func (r *queryResolver) CartProducts(ctx context.Context, storeSlug string, ids []string) ([]*model.Product, error) {
+	return r.cartProducts(ctx, storeSlug, ids)
 }
 
 // MyStore is the resolver for the myStore field.
 func (r *queryResolver) MyStore(ctx context.Context) (*model.Store, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in")
-	}
-
-	var store model.Store
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE user_id = $1`,
-		user.UserID,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
-	if err != nil {
-		return nil, nil
-	}
-	return &store, nil
+	return r.myStore(ctx)
 }
 
 // Categories is the resolver for the categories field.
 func (r *queryResolver) Categories(ctx context.Context, storeID string) ([]*model.Category, error) {
-	rows, err := r.DB.Query(ctx,
-		`SELECT id, store_id, name, slug FROM categories WHERE store_id = $1`,
-		storeID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var categories []*model.Category
-	for rows.Next() {
-		var c model.Category
-		if err := rows.Scan(&c.ID, &c.StoreID, &c.Name, &c.Slug); err != nil {
-			return nil, err
-		}
-		categories = append(categories, &c)
-	}
-	return categories, nil
+	return r.categories(ctx, storeID)
 }
 
 // StoreBySlug is the resolver for the storeBySlug field.
 func (r *queryResolver) StoreBySlug(ctx context.Context, slug string) (*model.Store, error) {
-	var store model.Store
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE slug = $1 AND closed_at IS NULL AND ` + ownerNotSuspended,
-		slug,
-	).Scan(&store.ID, &store.UserID, &store.Name, &store.Slug, &store.Description)
-	if err != nil {
-		return nil, nil
-	}
-	return &store, nil
+	return r.storeBySlug(ctx, slug)
 }
 
 // ProductBySlug is the resolver for the productBySlug field.
 func (r *queryResolver) ProductBySlug(ctx context.Context, storeID string, slug string) (*model.Product, error) {
-	var p model.Product
-	err := r.DB.QueryRow(ctx,
-		`SELECT id, store_id, category_id, name, slug, description, price, stock_quantity, image_url, weight_grams
-		 FROM products WHERE store_id = $1 AND slug = $2 AND archived_at IS NULL`,
-		storeID, slug,
-	).Scan(&p.ID, &p.StoreID, &p.CategoryID, &p.Name, &p.Slug, &p.Description, &p.Price, &p.StockQuantity, &p.ImageURL, &p.WeightGrams)
-	if err != nil {
-		return nil, nil
-	}
-	suggested := shipping.SuggestPackage(p.WeightGrams)
-	p.SuggestedPackage = &suggested
-	return &p, nil
+	return r.productBySlug(ctx, storeID, slug)
 }
 
 // CustomerOrders is the resolver for the customerOrders field.
 func (r *queryResolver) CustomerOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "customer" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as a customer")
-	}
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT o.id, o.store_id, s.name, o.created_at, o.customer_id, o.status, o.total
-		 FROM orders o
-		 JOIN stores s ON s.id = o.store_id
-		 WHERE o.customer_id = $1
-		 ORDER BY o.created_at DESC, o.id DESC
-		 LIMIT $2 OFFSET $3`,
-		user.UserID, l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	orders := []*model.Order{}
-	for rows.Next() {
-		var ord model.Order
-		var storeName string
-		var created time.Time
-		if err := rows.Scan(&ord.ID, &ord.StoreID, &storeName, &created, &ord.CustomerID, &ord.Status, &ord.Total); err != nil {
-			return nil, err
-		}
-		createdAt := created.UTC().Format(time.RFC3339)
-		ord.StoreName, ord.CreatedAt = &storeName, &createdAt
-		orders = append(orders, &ord)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-
-	if err := loadOrderItems(ctx, r.DB, orders); err != nil {
-		return nil, err
-	}
-	return orders, nil
+	return r.customerOrders(ctx, limit, offset)
 }
 
 // MyOrders is the resolver for the myOrders field.
 func (r *queryResolver) MyOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.Order, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "owner" {
-		return nil, apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
-	}
-
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT o.id, o.store_id, o.customer_id, o.status, o.total
-		 FROM orders o
-		 JOIN stores s ON o.store_id = s.id
-		 WHERE s.user_id = $1
-		 ORDER BY o.id DESC
-		 LIMIT $2 OFFSET $3`,
-		user.UserID, l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	orders := []*model.Order{}
-	for rows.Next() {
-		var o model.Order
-		if err := rows.Scan(&o.ID, &o.StoreID, &o.CustomerID, &o.Status, &o.Total); err != nil {
-			return nil, err
-		}
-		orders = append(orders, &o)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	rows.Close()
-
-	if err := loadOrderItems(ctx, r.DB, orders); err != nil {
-		return nil, err
-	}
-	return orders, nil
+	return r.myOrders(ctx, limit, offset)
 }
 
 // AllStores is the resolver for the allStores field.
 func (r *queryResolver) AllStores(ctx context.Context, limit *int32, offset *int32) ([]*model.StoreWithOwner, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT s.id, s.name, s.slug, u.email,
-		        COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, ''),
-		        (SELECT COUNT(*) FROM products WHERE store_id = s.id AND archived_at IS NULL),
-		        (SELECT COUNT(*) FROM orders WHERE store_id = s.id)
-		 FROM stores s
-		 JOIN users u ON s.user_id = u.id
-		 ORDER BY s.id
-		 LIMIT $1 OFFSET $2`,
-		l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var stores []*model.StoreWithOwner
-	for rows.Next() {
-		var s model.StoreWithOwner
-		if err := rows.Scan(&s.ID, &s.Name, &s.Slug, &s.OwnerEmail, &s.OwnerName, &s.ProductCount, &s.OrderCount); err != nil {
-			return nil, err
-		}
-		stores = append(stores, &s)
-	}
-	return stores, nil
+	return r.allStores(ctx, limit, offset)
 }
 
 // PlatformStats is the resolver for the platformStats field.
 func (r *queryResolver) PlatformStats(ctx context.Context) (*model.PlatformStats, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	// One round trip instead of four.
-	var stats model.PlatformStats
-	err := r.DB.QueryRow(ctx, `SELECT
-		(SELECT COUNT(*) FROM stores WHERE closed_at IS NULL),
-		(SELECT COUNT(*) FROM users WHERE role = 'owner'),
-		(SELECT COUNT(*) FROM customers),
-		(SELECT COUNT(*) FROM orders)`,
-	).Scan(&stats.TotalStores, &stats.TotalOwners, &stats.TotalCustomers, &stats.TotalOrders)
-	if err != nil {
-		return nil, err
-	}
-	return &stats, nil
+	return r.platformStats(ctx)
 }
 
 // Stores is the resolver for the stores field.
 func (r *queryResolver) Stores(ctx context.Context, limit *int32, offset *int32) ([]*model.Store, error) {
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT id, user_id, name, slug, description FROM stores WHERE closed_at IS NULL AND ` + ownerNotSuspended + ` ORDER BY id LIMIT $1 OFFSET $2`,
-		l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	return r.stores(ctx, limit, offset)
+}
 
-	var stores []*model.Store
-	for rows.Next() {
-		var s model.Store
-		if err := rows.Scan(&s.ID, &s.UserID, &s.Name, &s.Slug, &s.Description); err != nil {
-			return nil, err
-		}
-		stores = append(stores, &s)
-	}
-	return stores, nil
+// ExportMyData is the resolver for the exportMyData field.
+func (r *queryResolver) ExportMyData(ctx context.Context) (string, error) {
+	return r.exportMyData(ctx)
 }
 
 // Me is the resolver for the me field.
 func (r *queryResolver) Me(ctx context.Context) (*model.CurrentUser, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil {
-		return nil, nil
-	}
-
-	var currentUser model.CurrentUser
-	currentUser.ID = user.UserID
-	currentUser.Role = user.Role
-
-	var tableName string
-	var nameColumn string
-	switch user.Role {
-	case "owner":
-		tableName = "users"
-		nameColumn = "NULLIF(TRIM(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '')"
-	case "customer":
-		tableName = "customers"
-		nameColumn = "full_name"
-	case "admin":
-		tableName = "admins"
-		nameColumn = "NULL"
-	default:
-		return nil, apperr.New(apperr.BadInput, "unknown role")
-	}
-
-	query := fmt.Sprintf(`SELECT email, %s FROM %s WHERE id = $1`, nameColumn, tableName)
-	err := r.DB.QueryRow(ctx, query, user.UserID).Scan(&currentUser.Email, &currentUser.Name)
-	if err != nil {
-		return nil, err
-	}
-
-	return &currentUser, nil
+	return r.me(ctx)
 }
 
 // AllOwners is the resolver for the allOwners field.
 func (r *queryResolver) AllOwners(ctx context.Context, limit *int32, offset *int32) ([]*model.OwnerWithStats, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, first_name, last_name, country, suspended_at IS NOT NULL FROM users WHERE role = 'owner' ORDER BY id LIMIT $1 OFFSET $2`,
-		l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var owners []*model.OwnerWithStats
-	for rows.Next() {
-		var o model.OwnerWithStats
-		if err := rows.Scan(&o.ID, &o.Email, &o.FirstName, &o.LastName, &o.Country, &o.Suspended); err != nil {
-			return nil, err
-		}
-		owners = append(owners, &o)
-	}
-	return owners, nil
+	return r.allOwners(ctx, limit, offset)
 }
 
 // AllCustomers is the resolver for the allCustomers field.
 func (r *queryResolver) AllCustomers(ctx context.Context, limit *int32, offset *int32) ([]*model.CustomerWithStats, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT id, email, full_name, suspended_at IS NOT NULL FROM customers ORDER BY id LIMIT $1 OFFSET $2`,
-		l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var customers []*model.CustomerWithStats
-	for rows.Next() {
-		var c model.CustomerWithStats
-		if err := rows.Scan(&c.ID, &c.Email, &c.FullName, &c.Suspended); err != nil {
-			return nil, err
-		}
-		customers = append(customers, &c)
-	}
-	return customers, nil
+	return r.allCustomers(ctx, limit, offset)
 }
 
 // AllOrders is the resolver for the allOrders field.
 func (r *queryResolver) AllOrders(ctx context.Context, limit *int32, offset *int32) ([]*model.OrderWithDetails, error) {
-	user := auth.GetUserFromContext(ctx)
-	if user == nil || user.Role != "admin" {
-		return nil, apperr.New(apperr.Forbidden, "unauthorized: admin access required")
-	}
-
-	l, o, err := pageArgs(limit, offset)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := r.DB.Query(ctx,
-		`SELECT o.id, o.store_id, s.name, o.customer_id, c.email, o.status, o.total
-		 FROM orders o
-		 JOIN stores s ON o.store_id = s.id
-		 JOIN customers c ON o.customer_id = c.id
-		 ORDER BY o.id DESC
-		 LIMIT $1 OFFSET $2`,
-		l, o,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var orders []*model.OrderWithDetails
-	for rows.Next() {
-		var o model.OrderWithDetails
-		if err := rows.Scan(&o.ID, &o.StoreID, &o.StoreName, &o.CustomerID, &o.CustomerEmail, &o.Status, &o.Total); err != nil {
-			return nil, err
-		}
-		orders = append(orders, &o)
-	}
-	return orders, nil
+	return r.allOrders(ctx, limit, offset)
 }
 
 // AgentProposals is the resolver for the agentProposals field.

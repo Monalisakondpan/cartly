@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { useApolloClient, useMutation } from '@apollo/client/react'
+import { useApolloClient, useMutation, useQuery } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { ShippingForm } from './ShippingForm'
 import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from './shipping'
 import BackButton from './BackButton'
 import SessionIndicator from './SessionIndicator'
 import { CUSTOMER_SESSION, logoutSession } from './session'
-import { readCart, cartTotalCents, formatMoney, orderItems, toCents, orderKeyFor, clearOrderKey } from './cartUtils'
-import type { CartItem } from './cartUtils'
+import { readCart, cartTotalCents, formatMoney, orderItems, toCents, orderKeyFor, clearOrderKey, reconcileCart } from './cartUtils'
+import type { CartItem, FreshProduct } from './cartUtils'
 import { COOKIE_SESSION } from './session'
 import type { AuthResult } from './apiTypes'
 
@@ -43,11 +43,27 @@ const CREATE_ORDER_MUTATION = gql`
     $items: [OrderItemInput!]!
     $idempotencyKey: String
     $shipping: ShippingAddressInput!
+    $expectedTotal: Float
   ) {
-    createOrder(input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping }) {
+    createOrder(
+      input: { storeId: $storeId, items: $items, idempotencyKey: $idempotencyKey, shipping: $shipping, expectedTotal: $expectedTotal }
+    ) {
       id
       status
       total
+    }
+  }
+`
+
+// The store's current prices for what is in the cart, so the total shown is
+// the total charged.
+const CART_PRICES_QUERY = gql`
+  query CartPrices($slug: String!, $ids: [ID!]!) {
+    cartProducts(storeSlug: $slug, ids: $ids) {
+      id
+      name
+      price
+      stockQuantity
     }
   }
 `
@@ -96,6 +112,27 @@ function Checkout() {
   const [createOrder, { loading: ordering }] = useMutation<{ createOrder: PlacedOrder }>(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
 
+  // Check the cart against the store's current prices and stock, and say
+  // what changed, so the total shown is the total charged.
+  const ids = items.map((i) => i.id)
+  const prices = useQuery<{ cartProducts: FreshProduct[] }>(CART_PRICES_QUERY, {
+    variables: { slug, ids },
+    skip: !slug || ids.length === 0,
+    fetchPolicy: 'network-only',
+  })
+  const [priceNotes, setPriceNotes] = useState<string[]>([])
+  const [checkedPrices, setCheckedPrices] = useState<FreshProduct[] | undefined>(undefined)
+  const fresh = prices.data?.cartProducts
+  if (fresh && fresh !== checkedPrices) {
+    setCheckedPrices(fresh)
+    const result = reconcileCart(items, fresh)
+    if (result.notes.length > 0) {
+      setPriceNotes(result.notes)
+      setItems(result.items)
+      localStorage.setItem(cartKey, JSON.stringify(result.items))
+    }
+  }
+
   const totalCents = cartTotalCents(items)
 
   const handleAuth = async (e: FormEvent) => {
@@ -134,8 +171,8 @@ function Checkout() {
       setErrorMsg(problem)
       return
     }
-    const idempotencyKey = orderKeyFor(cartKey, items)
     try {
+      const idempotencyKey = orderKeyFor(cartKey, items)
       // The slug comes from the URL, so it is sent as a variable, never
       // pasted into the query text.
       const storeRes = await client.query<{ storeBySlug: { id: string } | null }>({
@@ -155,6 +192,7 @@ function Checkout() {
           items: orderItems(items),
           idempotencyKey,
           shipping: cleanAddress(shipping),
+          expectedTotal: totalCents / 100,
         },
         context: {
           headers: {
@@ -167,6 +205,8 @@ function Checkout() {
       clearOrderKey(cartKey)
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Something went wrong, please try again.')
+      // Prices or stock may have changed: show the cart as it is now.
+      prices.refetch?.()
     }
   }
 
@@ -229,6 +269,17 @@ function Checkout() {
 
       <div style={{ maxWidth: '600px', margin: '0 auto', padding: '40px 20px' }}>
         <h1>Checkout</h1>
+
+        {priceNotes.length > 0 && (
+          <div className="card" role="status" style={{ borderColor: 'var(--color-warning, #b45309)' }}>
+            <strong>Your cart was updated</strong>
+            <ul style={{ margin: '8px 0 0', paddingLeft: '20px' }}>
+              {priceNotes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="card">
           <h3>Order Summary</h3>
@@ -352,7 +403,7 @@ function Checkout() {
         )}
 
         {errorMsg && (
-          <p style={{ color: 'var(--color-error)', marginTop: '12px' }}>{errorMsg}</p>
+          <p role="alert" style={{ color: 'var(--color-error)', marginTop: '12px' }}>{errorMsg}</p>
         )}
       </div>
     </div>

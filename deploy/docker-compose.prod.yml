@@ -1,0 +1,69 @@
+# Production add-on for docker-compose.yml: HTTPS through Caddy, nothing
+# else published to the internet. On a server whose DNS points
+# APP_DOMAIN and API_DOMAIN at it:
+#
+#   export APP_DOMAIN=shop.example.com API_DOMAIN=api.example.com
+#   export JWT_SECRET=$(openssl rand -hex 32) DB_PASSWORD=$(openssl rand -hex 24)
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d --build
+#
+# See deploy/README.md for the full checklist.
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN, e.g. shop.example.com}
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN, e.g. api.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD to a long random value}
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  migrate:
+    environment: &prod-env
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD to a long random value}
+      CORS_ORIGINS: https://${APP_DOMAIN}
+      FRONTEND_URL: https://${APP_DOMAIN}
+      # https here also turns on the Secure flag for login cookies.
+      UPLOAD_BASE_URL: https://${API_DOMAIN}
+      # Only Caddy, on this private network, may say who the client is.
+      TRUSTED_PROXIES: 172.30.0.0/24
+      # Several API servers can share images; backups include them.
+      UPLOAD_STORAGE: ${UPLOAD_STORAGE:-postgres}
+
+  api:
+    environment: *prod-env
+    ports: !reset []
+    restart: unless-stopped
+
+  web:
+    build:
+      args:
+        VITE_API_URL: https://${API_DOMAIN}
+    ports: !reset []
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  caddy-data:
+  caddy-config:

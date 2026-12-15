@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main, 'feat/**', 'fix/**']
   pull_request:
     branches: [main]
 
@@ -26,7 +26,17 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
+      REDIS_TEST_URL: redis://localhost:6379/15
       DB_HOST: localhost
       DB_PORT: 5432
       DB_USER: postgres
@@ -98,5 +108,24 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npx expo lint --max-warnings 0
-      - name: Unit tests
+      - name: Logic and screen tests
         run: npm test
+
+  e2e-tests:
+    # A real browser (Playwright) clicks through the whole app: website, API
+    # and Postgres built from this commit with docker compose.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app and run the browser tests
+        env:
+          CI: 'true'
+        run: bash e2e/run.sh
+      - name: Upload the test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/report
+            e2e/test-results

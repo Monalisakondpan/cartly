@@ -9,6 +9,7 @@ import { errorMessage } from '../errors'
 import { ErrorNotice } from '../components/error-notice'
 import { Pager } from '../components/pager'
 import { PAGE_SIZE, pageOf } from '../paging'
+import { formatAmount } from '../cart'
 
 const PLATFORM_DATA_QUERY = gql`
   query PlatformData($limit: Int, $storesOffset: Int, $ownersOffset: Int, $customersOffset: Int, $ordersOffset: Int) {
@@ -222,7 +223,7 @@ export default function AdminDashboardScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Cartly Admin</Text>
         <View style={{ flexDirection: 'row', gap: 16 }}>
-          <TouchableOpacity onPress={() => router.push('/account?role=admin' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/account?role=admin')} accessibilityRole="button">
             <Text style={styles.logoutText}>Account</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>
@@ -355,7 +356,7 @@ export default function AdminDashboardScreen() {
                     <Text style={styles.listRowMeta}>{order.storeName} · {order.customerEmail}</Text>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={styles.orderTotal}>${order.total}</Text>
+                    <Text style={styles.orderTotal}>{formatAmount(order.total)}</Text>
                     <View style={styles.statusTag}>
                       <Text style={styles.statusTagText}>{order.status}</Text>
                     </View>

@@ -67,12 +67,24 @@ describe('session', () => {
 
   it('clears the session when the server rejects the refresh cookie', async () => {
     startSession(OWNER_SESSION, 'old-access')
-    fetchMock.mockReturnValue(jsonResponse({ errors: [{ message: 'invalid or expired session' }] }))
+    fetchMock.mockReturnValue(jsonResponse({ errors: [{ message: 'invalid or expired session', extensions: { code: 'UNAUTHENTICATED' } }] }))
 
     await expect(refreshSession(OWNER_SESSION)).resolves.toBeNull()
     expect(localStorage.getItem('token')).toBeNull()
     expect(localStorage.getItem('refreshToken')).toBeNull()
   })
+
+  it.each(['RATE_LIMITED', 'SERVICE_UNAVAILABLE', 'INTERNAL_SERVER_ERROR'])(
+    'keeps the session when the server answers %s (a temporary problem)',
+    async (code) => {
+      startSession(OWNER_SESSION, 'old-access')
+      fetchMock.mockReturnValue(jsonResponse({ errors: [{ message: 'busy', extensions: { code } }] }))
+
+      await expect(refreshSession(OWNER_SESSION)).resolves.toBeNull()
+      expect(localStorage.getItem('token')).toBe('old-access')
+      expect(localStorage.getItem('refreshToken')).toBe(COOKIE_SESSION)
+    },
+  )
 
   it('keeps the session on a network error so it can retry later', async () => {
     startSession(OWNER_SESSION, 'old-access')
@@ -169,7 +181,7 @@ describe('sessionForToken', () => {
 describe('session ended event', () => {
   beforeEach(() => {
     localStorage.clear()
-    vi.stubGlobal('fetch', vi.fn().mockReturnValue(jsonResponse({ errors: [{ message: 'revoked' }] })))
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(jsonResponse({ errors: [{ message: 'revoked', extensions: { code: 'UNAUTHENTICATED' } }] })))
   })
   afterEach(() => vi.unstubAllGlobals())
 

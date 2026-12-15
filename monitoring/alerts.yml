@@ -1,0 +1,47 @@
+# Alerts for the Cartly API, read by Prometheus (see prometheus.yml).
+# Thresholds are starting points: tune them once you know normal traffic.
+groups:
+  - name: cartly-api
+    rules:
+      - alert: CartlyApiDown
+        expr: up{job="cartly-api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Cartly API is not answering metrics scrapes"
+
+      - alert: CartlyHighErrorRate
+        # More than 5% of requests failing with a server error.
+        expr: |
+          sum(rate(cartly_http_requests_total{code=~"5.."}[5m]))
+            / sum(rate(cartly_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Over 5% of API requests are failing"
+
+      - alert: CartlySlowQueries
+        # 95% of GraphQL requests should finish within a second.
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(cartly_http_request_duration_seconds_bucket{route="/query"}[5m]))) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "The slowest 5% of API requests take over a second"
+
+      - alert: CartlyManyRateLimited
+        # A flood of 429s usually means an attack or a misbehaving client.
+        expr: sum(rate(cartly_http_requests_total{code="429"}[5m])) > 5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Many requests are being rate limited"
+
+      - alert: CartlyDatabasePoolExhausted
+        # Requests are queueing for a database connection.
+        expr: rate(cartly_db_connection_waits_total[5m]) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "API requests are waiting for free database connections"

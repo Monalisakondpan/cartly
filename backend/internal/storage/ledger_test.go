@@ -98,7 +98,8 @@ func TestSweepRemovesOnlyOldUnusedTrackedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	removed, err := l.Sweep(ctx, dir, UploadGracePeriod)
+	l.Blobs = DiskBlobs{Dir: dir}
+	removed, err := l.Sweep(ctx, UploadGracePeriod)
 	if err != nil || removed != 1 {
 		t.Fatalf("removed %d, err %v", removed, err)
 	}
