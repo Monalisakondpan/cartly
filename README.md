@@ -137,7 +137,7 @@ Platform-wide stats with clickable drill-down views into all stores, owners, cus
 ## Running Locally
 
 **Prerequisites**
-- Go 1.26+
+- Go 1.26.12+ (older 1.26 releases have known security fixes missing; `go` downloads the right version automatically)
 - Node.js 20+ for the website; 22.13+ or 24 for the mobile app (Expo SDK 58)
 - PostgreSQL 14+
 - Or just Docker: see "Run everything with Docker" below

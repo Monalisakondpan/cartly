@@ -1,6 +1,6 @@
 module cartly/backend
 
-go 1.26.4
+go 1.26.12
 
 require (
 	github.com/99designs/gqlgen v0.17.93
