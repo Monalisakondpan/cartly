@@ -125,7 +125,11 @@ export default function LoginScreen() {
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Login</Text>}
           </TouchableOpacity>
 
-          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+          {errorMsg ? (
+            <Text style={styles.errorText} accessibilityRole="alert">
+              {errorMsg}
+            </Text>
+          ) : null}
 
           <TouchableOpacity
             onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: accountType === 'seller' ? 'owner' : 'customer' } })}

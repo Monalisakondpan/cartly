@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main, 'feat/**', 'fix/**']
   pull_request:
     branches: [main]
 
@@ -98,7 +98,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npx expo lint --max-warnings 0
-      - name: Unit tests
+      - name: Logic and screen tests
         run: npm test
 
   e2e-tests:

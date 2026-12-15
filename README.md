@@ -231,7 +231,7 @@ npm run test
 cd mobile
 npm test
 ```
-CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions. The backend job builds the schema with the migration tool, runs the tests with the race detector and uploads a coverage report; the frontend job runs the full production build (`npm run build`), so a type error fails CI; the mobile job type-checks, lints with zero warnings allowed and runs its unit tests. Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
+CI runs all three test suites (backend, frontend, mobile) automatically on every push and pull request via GitHub Actions. The backend job builds the schema with the migration tool, runs the tests with the race detector and uploads a coverage report; the frontend job runs the full production build (`npm run build`), so a type error fails CI; the mobile job type-checks, lints with zero warnings allowed and runs its logic tests (Vitest) and screen tests (Jest with jest-expo and React Native Testing Library: login, forgot password, My Orders and the account screen). Backend tests run against a disposable Postgres service container spun up inside the CI job itself, so no real credentials are needed there.
 
 **End-to-end tests** ([e2e/](e2e/)) drive a real Chromium browser with Playwright through the whole app, built from the current code with Docker Compose: a seller registers, opens a store and adds a product; a customer finds it, buys two and enters a delivery address; the seller sees the address, marks the order paid and shipped; the customer sees it as shipped in My Orders. They also check the stock count, the session surviving a page reload (the httpOnly refresh cookie), a refused login, the login guard and the not-found page. Run them with `bash e2e/run.sh` (Docker only; nothing is published on your ports and the test database is deleted afterwards). CI runs them on every push and pull request.
 
@@ -253,7 +253,7 @@ A separate **Security** workflow runs on every push, every pull request and once
 - **Not yet deployed** — Docker images and Compose are ready; a cloud host is not configured yet.
 - **Rate limits are per instance** — counts live in memory, so several server instances would need a shared store such as Redis. (The per-account login lockout is stored in Postgres and is shared.)
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
-- **Mobile tests cover logic, not taps** — the mobile unit tests check sessions, storage, checkout keys, cart maths, validation and labels; screens are checked by hand in Expo Go, as there are no device (end-to-end) tests yet.
+- **No on-device mobile tests** — the app's logic tests and screen tests render and tap through screens in Node (React Native Testing Library), but nothing drives the app on a real phone or emulator (e.g. Maestro or Detox); the website has real-browser end-to-end tests.
 
 ## Why This Project
 Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
