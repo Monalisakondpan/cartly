@@ -119,9 +119,29 @@ func RevokeRefreshToken(ctx context.Context, db DBTX, rawToken string) error {
 // unique per account type (owner 5 and customer 5 are different people), so
 // the role is part of the match.
 func RevokeAllRefreshTokens(ctx context.Context, db DBTX, subjectID, role string) error {
-	_, err := db.Exec(ctx,
+	if _, err := db.Exec(ctx,
 		`UPDATE refresh_tokens SET revoked = true
 		 WHERE subject_id = $1 AND role = $2 AND revoked = false`,
-		subjectID, role)
+		subjectID, role); err != nil {
+		return err
+	}
+	return CutOffSessions(ctx, db, subjectID, role)
+}
+
+// accountTables maps a role to the table its accounts live in.
+var accountTables = map[string]string{"owner": "users", "customer": "customers", "admin": "admins"}
+
+// CutOffSessions makes every access token issued before now invalid, so a
+// logout from all devices, a password change or a suspension takes effect
+// on the next request instead of up to 15 minutes later. The time is
+// rounded down to the second, like a token's issue time, so a token issued
+// in the same second (a fresh login right after) still works.
+func CutOffSessions(ctx context.Context, db DBTX, subjectID, role string) error {
+	table, ok := accountTables[role]
+	if !ok {
+		return nil
+	}
+	_, err := db.Exec(ctx,
+		`UPDATE `+table+` SET tokens_valid_after = date_trunc('second', NOW()) WHERE id = $1`, subjectID)
 	return err
 }

@@ -9,7 +9,7 @@ A full-stack, multi-tenant e-commerce platform with an **LLM-powered store-audit
 - **Guardrails against hallucination:** proposals are checked against the real catalog, an action allow-list and a strict payload schema before they are stored.
 - **Reliability:** retries with exponential backoff for rate limits, server errors and malformed model output, plus structured tracing of every agent run.
 - **Evaluated, not just tested:** a golden-set LLM eval scored on precision and recall runs in CI, alongside 310 automated tests (173 Go + 96 web Vitest + 41 mobile Vitest).
-- **Security by design:** JWT with refresh-token rotation in httpOnly cookies, a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
+- **Security by design:** JWT with refresh-token rotation in httpOnly cookies, instant session cut-off (logout from all devices, password change and suspension take effect on the next request), a Content Security Policy, per-account login lockout, bcrypt, parameterized SQL, per-IP rate limiting, GraphQL query cost and depth limits, and server-side ownership checks on every write.
 
 ## Tech Stack
 - **Backend:** Go · GraphQL (gqlgen) · PostgreSQL · JWT Auth · bcrypt
@@ -87,7 +87,7 @@ An LLM agent (Groq, `openai/gpt-oss-20b`, JSON mode) reviews a seller's catalog 
 5. **Tracing:** each run logs structured JSON (zerolog) with a run ID, attempts, latency, and counts of accepted, blocked and already-pending proposals. Each blocked proposal is logged with the reason.
 
 **Admin dashboard**
-Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store **closes** it in one transaction instead of erasing it: the store and its products disappear from Cartly, orders that haven't shipped are cancelled, and the seller's account is deleted, but every order is kept, so customers keep their history and the platform keeps its sales records. The database itself refuses to delete a store that has orders, and a seller whose store is open can't be deleted. Sellers can close their own store the same way, keep their account and open a new one; a closed store's web address becomes free again. Admins can also **suspend** a seller or customer instead of deleting anything: the account can't log in, its sessions end within 15 minutes, and a suspended seller's store is hidden and takes no orders until the admin reactivates it.
+Platform-wide stats with clickable drill-down views into all stores, owners, customers, and orders. Deleting a store **closes** it in one transaction instead of erasing it: the store and its products disappear from Cartly, orders that haven't shipped are cancelled, and the seller's account is deleted, but every order is kept, so customers keep their history and the platform keeps its sales records. The database itself refuses to delete a store that has orders, and a seller whose store is open can't be deleted. Sellers can close their own store the same way, keep their account and open a new one; a closed store's web address becomes free again. Admins can also **suspend** a seller or customer instead of deleting anything: the account can't log in, its sessions end on its next request, and a suspended seller's store is hidden and takes no orders until the admin reactivates it.
 
 ## Security
 - Parameterized SQL throughout — no string-concatenated queries
@@ -248,7 +248,6 @@ CI runs all three test suites (backend, frontend, mobile) automatically on every
 - **Access tokens stay in localStorage** — the 15-minute access token is still readable by page scripts; only the long-lived refresh token moved to a cookie. The CSP is the main defence against injected scripts.
 - **Mobile tests cover logic, not taps** — the mobile unit tests check sessions, storage, checkout keys, cart maths, validation and labels; screens are checked by hand in Expo Go, as there are no device (end-to-end) tests yet.
 - **No email verification** — accounts are active as soon as they are created.
-- **Logouts and suspensions take up to 15 minutes to reach other devices** — they revoke refresh tokens at once, but an access token already issued keeps working until it expires (15 minutes), because access tokens aren't checked against the database on every request.
 
 ## Why This Project
 Built as a portfolio piece demonstrating full-stack, multi-client architecture: a single backend serving both a web and native mobile client, an LLM agent built with guardrails, human review and evaluation, real security practices (not just CRUD) and automated testing — the kind of engineering discipline expected in a production environment, not just a tutorial project.
