@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"errors"
 	"fmt"
 	"log"
@@ -40,10 +41,21 @@ type Config struct {
 	// TrustedProxies is a comma-separated list of proxy IPs or CIDRs (e.g. a
 	// load balancer). Only requests from these may set X-Forwarded-For.
 	TrustedProxies string
+	// RateLimitPerMinute is how many API requests one client IP may make per
+	// minute (RATE_LIMIT_PER_MINUTE, default 100).
+	RateLimitPerMinute int
 }
 
 // IsProduction reports whether the server runs in production mode.
 func (c *Config) IsProduction() bool { return c.AppEnv == "production" }
+
+// RequestsPerMinute is the per-IP request limit, 100 unless configured.
+func (c *Config) RequestsPerMinute() int {
+	if c.RateLimitPerMinute > 0 {
+		return c.RateLimitPerMinute
+	}
+	return 100
+}
 
 // TrustedProxyPrefixes parses TrustedProxies. A bare IP becomes a /32 or /128.
 func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
@@ -92,6 +104,11 @@ func Load() (*Config, error) {
 		AppEnv:         strings.ToLower(env("APP_ENV", "development")),
 		TrustedProxies: os.Getenv("TRUSTED_PROXIES"),
 	}
+	if n, err := strconv.Atoi(env("RATE_LIMIT_PER_MINUTE", "100")); err == nil && n > 0 {
+		cfg.RateLimitPerMinute = n
+	} else {
+		cfg.RateLimitPerMinute = -1 // reported by Validate
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -109,6 +126,9 @@ func env(key, def string) string {
 // Validate reports every configuration problem, joined into one error.
 func (c *Config) Validate() error {
 	var errs []error
+	if c.RateLimitPerMinute < 0 || c.RateLimitPerMinute > 100000 {
+		errs = append(errs, errors.New("RATE_LIMIT_PER_MINUTE must be a whole number from 1 to 100000"))
+	}
 
 	switch {
 	case c.JWTSecret == "":

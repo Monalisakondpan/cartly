@@ -144,7 +144,7 @@ func newRouter(cfg *config.Config, ledger *storage.PGLedger, checker *health.Che
 	})
 
 	trusted, _ := cfg.TrustedProxyPrefixes() // already validated by config.Load
-	limiter := ratelimit.New(100, 20, ratelimit.WithTrustedProxies(trusted))
+	limiter := ratelimit.New(cfg.RequestsPerMinute(), max(20, cfg.RequestsPerMinute()/5), ratelimit.WithTrustedProxies(trusted))
 	authn := auth.Middleware(cfg.JWTSecret, resolver.SessionValid)
 
 	mux := http.NewServeMux()

@@ -3,6 +3,9 @@
 # ---- build: compile static binaries ----
 FROM golang:1.26-alpine AS build
 WORKDIR /src
+# Optional module proxy for networks that can't reach the default one,
+# e.g. docker compose build --build-arg GOPROXY=direct. Unset: Go's default.
+ARG GOPROXY
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
