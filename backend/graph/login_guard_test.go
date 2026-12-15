@@ -62,15 +62,17 @@ func TestLoginLocksAccountAfterRepeatedFailures(t *testing.T) {
 		t.Errorf("lock leaked to another role: %v", err)
 	}
 
-	// After the lockout ends, the right password works and clears the count.
+	// After the lockout ends, the right password works and clears this
+	// network's count. The account-wide count stays, so a real login doesn't
+	// give someone guessing from many networks a fresh start.
 	r.DB.Exec(ctx, `UPDATE login_attempts SET locked_until = NOW() - INTERVAL '1 second' WHERE email_hash = $1`, loginKey(email))
 	if _, err := mr.LoginCustomer(ctx, model.LoginCustomerInput{Email: email, Password: "Right#Pass2026"}); err != nil {
 		t.Fatalf("login after lockout: %v", err)
 	}
 	var n int
-	r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM login_attempts WHERE email_hash = $1`, loginKey(email)).Scan(&n)
+	r.DB.QueryRow(ctx, `SELECT COUNT(*) FROM login_attempts WHERE email_hash = $1 AND source <> $2`, loginKey(email), accountWide).Scan(&n)
 	if n != 0 {
-		t.Errorf("successful login left %d attempt rows", n)
+		t.Errorf("successful login left %d attempt rows for its network", n)
 	}
 }
 
