@@ -78,6 +78,20 @@ export function cartFingerprint(items: CartItem[]): string {
  * reuses the key, so a lost response can't create a second order; a changed
  * cart gets a new key, so it can never be answered with an earlier order.
  */
+/**
+ * A random UUID (v4). crypto.randomUUID only exists on secure pages (HTTPS or
+ * localhost), so a page opened over plain HTTP, e.g. at a LAN address, builds
+ * one from crypto.getRandomValues, which works everywhere.
+ */
+export function randomId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40
+  b[8] = (b[8] & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 export function orderKeyFor(cartKey: string, items: CartItem[]): string {
   const storageKey = `idempotency_${cartKey}`
   const fingerprint = cartFingerprint(items)
@@ -87,7 +101,7 @@ export function orderKeyFor(cartKey: string, items: CartItem[]): string {
   } catch {
     // Damaged value: replaced below.
   }
-  const key = crypto.randomUUID()
+  const key = randomId()
   sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key }))
   return key
 }

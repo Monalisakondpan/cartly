@@ -171,8 +171,8 @@ function Checkout() {
       setErrorMsg(problem)
       return
     }
-    const idempotencyKey = orderKeyFor(cartKey, items)
     try {
+      const idempotencyKey = orderKeyFor(cartKey, items)
       // The slug comes from the URL, so it is sent as a variable, never
       // pasted into the query text.
       const storeRes = await client.query<{ storeBySlug: { id: string } | null }>({
@@ -403,7 +403,7 @@ function Checkout() {
         )}
 
         {errorMsg && (
-          <p style={{ color: 'var(--color-error)', marginTop: '12px' }}>{errorMsg}</p>
+          <p role="alert" style={{ color: 'var(--color-error)', marginTop: '12px' }}>{errorMsg}</p>
         )}
       </div>
     </div>

@@ -126,3 +126,19 @@ describe('reconcileCart', () => {
     ])
   })
 })
+
+describe('randomId', () => {
+  it('makes a v4 UUID even where crypto.randomUUID is missing (plain HTTP pages)', async () => {
+    const { randomId } = await import('./cartUtils')
+    const original = crypto.randomUUID
+    try {
+      Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })
+      const a = randomId()
+      const b = randomId()
+      expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(a).not.toBe(b)
+    } finally {
+      Object.defineProperty(crypto, 'randomUUID', { value: original, configurable: true })
+    }
+  })
+})
