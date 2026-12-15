@@ -15,6 +15,7 @@ import (
 
 	"cartly/backend/graph"
 	"cartly/backend/internal/auth"
+	"cartly/backend/internal/cleanup"
 	"cartly/backend/internal/config"
 	"cartly/backend/internal/db"
 	"cartly/backend/internal/email"
@@ -95,6 +96,8 @@ func run() error {
 
 	// Removes images no product uses any more, once an hour.
 	go ledger.RunJanitor(ctx, time.Hour)
+	// Deletes expired sessions and reset/verification links, once an hour.
+	go cleanup.Run(ctx, pool, time.Hour)
 
 	serverErr := make(chan error, 1)
 	go func() {
