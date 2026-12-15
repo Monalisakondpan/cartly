@@ -79,6 +79,7 @@ func Score(got []ProposedAction, expected []ActionKey) EvalScore {
 // It does not apply the per-run cap; scenarios should stay within MaxProposals.
 func ExpectedActions(catalog []ProductSnapshot) []ActionKey {
 	var out []ActionKey
+	median := MedianPrice(catalog)
 	for _, p := range catalog {
 		if p.StockQuantity < LowStockThreshold {
 			out = append(out, ActionKey{p.ID, ActionRestockAlert})
@@ -86,7 +87,7 @@ func ExpectedActions(catalog []ProductSnapshot) []ActionKey {
 		if len(strings.TrimSpace(p.Description)) < ShortDescriptionChars {
 			out = append(out, ActionKey{p.ID, ActionUpdateDescription})
 		}
-		if p.Price <= 0 {
+		if PriceLooksWrong(p.Price, median) {
 			out = append(out, ActionKey{p.ID, ActionPriceAdjustment})
 		}
 	}

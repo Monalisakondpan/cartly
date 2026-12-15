@@ -73,7 +73,7 @@ Rules:
 3. Allowed action_type values:
    - "RESTOCK_ALERT": when stock_quantity < 5. proposed_payload: {"recommended_add_stock": <int between 1 and 1000>}
    - "UPDATE_DESCRIPTION": when description is empty or under 25 characters. proposed_payload: {"description": "<new 2-sentence description>"}
-   - "PRICE_ADJUSTMENT": when price <= 0. proposed_payload: {"price": <float greater than 0>}
+   - "PRICE_ADJUSTMENT": when price <= 0, or when the store has a median price and the product's price is more than 10 times above or below it (a likely typo, e.g. 2999 instead of 29.99). proposed_payload: {"price": <float greater than 0, within 10 times of the median>}
 4. Propose at most 5 actions, at most one per product and action type. If everything looks healthy, return {"proposals": []}.`
 
 type agentOutput struct {
@@ -112,7 +112,11 @@ func (a *Agent) Audit(ctx context.Context, storeName string, products []ProductS
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal product snapshot: %w", err)
 	}
-	userPrompt := fmt.Sprintf("Store: %s\nProducts JSON:\n%s", storeName, string(snapshotJSON))
+	median := "unknown (fewer than 3 priced products)"
+	if m := MedianPrice(products); m > 0 {
+		median = fmt.Sprintf("%.2f", m)
+	}
+	userPrompt := fmt.Sprintf("Store: %s\nMedian price: %s\nProducts JSON:\n%s", storeName, median, string(snapshotJSON))
 
 	maxRetries := a.MaxRetries
 	if maxRetries == 0 {

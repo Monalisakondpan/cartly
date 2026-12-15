@@ -137,3 +137,32 @@ func TestFitDescription_CutsLongTextAtAWord(t *testing.T) {
 		t.Errorf("must end at a whole word with an ellipsis, got ...%q", got[len(got)-12:])
 	}
 }
+
+// Products can't be saved at price 0 any more, so the price action now
+// catches likely typos: a price 10 times away from the store's median.
+func TestPriceAdjustment_CatchesOutliers(t *testing.T) {
+	catalog := []ProductSnapshot{
+		{ID: "1", Price: 20, StockQuantity: 50, Description: "A long enough description for sure."},
+		{ID: "2", Price: 25, StockQuantity: 50, Description: "A long enough description for sure."},
+		{ID: "3", Price: 30, StockQuantity: 50, Description: "A long enough description for sure."},
+		{ID: "4", Price: 2999, StockQuantity: 50, Description: "A long enough description for sure."},
+	}
+	propose := func(id, price string) []ProposedAction {
+		return []ProposedAction{{ProductID: id, ActionType: ActionPriceAdjustment, Reasoning: "typo", ProposedPayload: []byte(`{"price":` + price + `}`)}}
+	}
+	if got, rej := ValidateProposals(propose("4", "29.99"), catalog); len(got) != 1 {
+		t.Errorf("outlier fix should pass: %v", rej)
+	}
+	if got, _ := ValidateProposals(propose("2", "26"), catalog); len(got) != 0 {
+		t.Error("a normal price must not be changed")
+	}
+	if got, _ := ValidateProposals(propose("4", "5000"), catalog); len(got) != 0 {
+		t.Error("the new price must itself be in line with the store")
+	}
+	if want := []ActionKey{{"4", ActionPriceAdjustment}}; len(ExpectedActions(catalog)) != 1 || ExpectedActions(catalog)[0] != want[0] {
+		t.Errorf("expected actions: %v", ExpectedActions(catalog))
+	}
+	if MedianPrice(catalog[:2]) != 0 {
+		t.Error("two products are too few for a median")
+	}
+}

@@ -3,6 +3,7 @@ package ai
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"cartly/backend/internal/money"
@@ -23,7 +24,42 @@ const (
 	MaxDescriptionChars   = 1000
 	MaxPrice              = 1_000_000
 	MaxReasoningChars     = 500
+	// PriceOutlierFactor: a price this many times above or below the store's
+	// median price looks like a typo (29.99 typed as 2999).
+	PriceOutlierFactor = 10
+	// MinProductsForMedian: below this many priced products a median says
+	// nothing about what prices in the store should look like.
+	MinProductsForMedian = 3
 )
+
+// MedianPrice returns the median of the catalog's positive prices, or 0
+// when there are too few to judge outliers by.
+func MedianPrice(catalog []ProductSnapshot) float64 {
+	var prices []float64
+	for _, p := range catalog {
+		if p.Price > 0 {
+			prices = append(prices, p.Price)
+		}
+	}
+	if len(prices) < MinProductsForMedian {
+		return 0
+	}
+	sort.Float64s(prices)
+	n := len(prices)
+	if n%2 == 1 {
+		return prices[n/2]
+	}
+	return (prices[n/2-1] + prices[n/2]) / 2
+}
+
+// PriceLooksWrong is the trigger for PRICE_ADJUSTMENT: a price of zero or
+// less, or one PriceOutlierFactor times away from the store's median.
+func PriceLooksWrong(price, median float64) bool {
+	if price <= 0 {
+		return true
+	}
+	return median > 0 && (price > median*PriceOutlierFactor || price < median/PriceOutlierFactor)
+}
 
 type restockPayload struct {
 	RecommendedAddStock *int `json:"recommended_add_stock"`
@@ -47,13 +83,14 @@ func ValidateProposals(raw []ProposedAction, catalog []ProductSnapshot) ([]Propo
 	for _, p := range catalog {
 		byID[p.ID] = p
 	}
+	median := MedianPrice(catalog)
 
 	accepted := []ProposedAction{}
 	var rejected []Rejection
 	seen := map[string]bool{}
 
 	for _, p := range raw {
-		reason := checkProposal(&p, byID)
+		reason := checkProposal(&p, byID, median)
 		if reason == "" {
 			key := p.ProductID + "|" + p.ActionType
 			if seen[key] {
@@ -75,7 +112,7 @@ func ValidateProposals(raw []ProposedAction, catalog []ProductSnapshot) ([]Propo
 
 // checkProposal returns "" when the proposal is valid, otherwise the reason it
 // was rejected. It may normalize the proposal (trimmed text, canonical payload).
-func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot) string {
+func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot, median float64) string {
 	product, ok := byID[p.ProductID]
 	if !ok {
 		return "product_id not in this store's catalog (hallucinated or foreign product)"
@@ -124,8 +161,8 @@ func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot) string {
 		p.ProposedPayload = mustJSON(descriptionPayload{Description: &d})
 
 	case ActionPriceAdjustment:
-		if product.Price > 0 {
-			return fmt.Sprintf("price adjustment proposed but price is already %.2f", product.Price)
+		if !PriceLooksWrong(product.Price, median) {
+			return fmt.Sprintf("price adjustment proposed but price %.2f is in line with the store (median %.2f)", product.Price, median)
 		}
 		var pl pricePayload
 		if err := strictUnmarshal(p.ProposedPayload, &pl); err != nil || pl.Price == nil {
@@ -137,6 +174,9 @@ func checkProposal(p *ProposedAction, byID map[string]ProductSnapshot) string {
 		}
 		if _, err := money.FromFloat(price); err != nil {
 			return fmt.Sprintf("proposed price %v is not a valid amount: %v", price, err)
+		}
+		if PriceLooksWrong(price, median) {
+			return fmt.Sprintf("proposed price %.2f would still be out of line with the store (median %.2f)", price, median)
 		}
 		p.ProposedPayload = mustJSON(pricePayload{Price: &price})
 
