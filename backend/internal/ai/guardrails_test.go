@@ -3,7 +3,9 @@ package ai
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 type evalCase struct {
@@ -118,5 +120,20 @@ func TestExpectedActions(t *testing.T) {
 	})
 	if len(got) != 3 {
 		t.Fatalf("want 3 expected actions for product 1 only, got %+v", got)
+	}
+}
+
+func TestFitDescription_CutsLongTextAtAWord(t *testing.T) {
+	short := "A sturdy mug."
+	if got := fitDescription(short); got != short {
+		t.Errorf("short text must be unchanged, got %q", got)
+	}
+	long := strings.Repeat("word ", 400)
+	got := fitDescription(long)
+	if n := utf8.RuneCountInString(got); n > MaxDescriptionChars {
+		t.Errorf("result has %d characters, limit %d", n, MaxDescriptionChars)
+	}
+	if !strings.HasSuffix(got, "word…") {
+		t.Errorf("must end at a whole word with an ellipsis, got ...%q", got[len(got)-12:])
 	}
 }

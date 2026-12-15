@@ -18,7 +18,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	pgx "github.com/jackc/pgx/v5"
 	zlog "github.com/rs/zerolog/log"
@@ -619,12 +621,24 @@ func (r *mutationResolver) GenerateProductDescription(ctx context.Context, name 
 		return "", apperr.New(apperr.Unauthenticated, "unauthorized: must be logged in as an owner")
 	}
 
+	if err := validName("product name", &name, 255); err != nil {
+		return "", err
+	}
 	keywordStr := ""
 	if keywords != nil {
-		keywordStr = *keywords
+		keywordStr = strings.TrimSpace(*keywords)
+	}
+	if utf8.RuneCountInString(keywordStr) > ai.MaxKeywordChars {
+		return "", apperr.New(apperr.BadInput, "keywords must be %d characters or fewer", ai.MaxKeywordChars)
+	}
+	if r.Config.GroqAPIKey == "" {
+		return "", apperr.New(apperr.Unavailable, "AI descriptions are not configured on this server")
+	}
+	if err := r.useAIQuota(ctx, user.UserID, "description"); err != nil {
+		return "", err
 	}
 
-	description, err := ai.GenerateProductDescription(r.Config.GroqAPIKey, name, keywordStr)
+	description, err := ai.GenerateProductDescription(ctx, r.Config.GroqAPIKey, name, keywordStr)
 	if err != nil {
 		zlog.Error().Err(err).Msg("product description generation failed")
 		return "", apperr.New(apperr.Unavailable, "could not generate a description, please try again later")

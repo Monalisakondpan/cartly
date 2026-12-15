@@ -79,12 +79,15 @@ func newRunID() string {
 }
 
 func (r *Resolver) runStoreAudit(ctx context.Context) ([]*model.AgentProposal, error) {
-	_, storeID, storeName, err := r.ownerStore(ctx)
+	user, storeID, storeName, err := r.ownerStore(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if r.Config.GroqAPIKey == "" {
 		return nil, apperr.New(apperr.Unavailable, "AI agent is not configured on this server")
+	}
+	if err := r.useAIQuota(ctx, user.UserID, "audit"); err != nil {
+		return nil, err
 	}
 
 	runID := newRunID()
