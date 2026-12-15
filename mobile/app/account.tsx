@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View, Text, TextInput, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Share } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { type Href, useLocalSearchParams, useRouter } from 'expo-router'
 import { useApolloClient, useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { clearSession, getValidToken, type Role } from '../session'
@@ -48,7 +48,7 @@ const DELETE_ACCOUNT_MUTATION = gql`
 `
 
 const ROLES: Role[] = ['owner', 'customer', 'admin']
-const LOGIN_SCREEN: Record<Role, string> = { owner: '/login', customer: '/login', admin: '/admin-login' }
+const LOGIN_SCREEN: Record<Role, Href> = { owner: '/login', customer: '/login', admin: '/admin-login' }
 
 /** Account settings for the role in the route, e.g. /account?role=customer. */
 export default function AccountScreen() {
@@ -113,7 +113,7 @@ export default function AccountScreen() {
     try {
       await logoutAll({ context: await authContext() })
       await clearSession(role)
-      router.replace(LOGIN_SCREEN[role] as any)
+      router.replace(LOGIN_SCREEN[role])
     } catch (err) {
       setError(errorMessage(err))
     }
@@ -131,7 +131,7 @@ export default function AccountScreen() {
       // Every session ended on the server, this one too.
       await clearSession(role)
       Alert.alert('Password changed', 'Log in with your new password.')
-      router.replace(LOGIN_SCREEN[role] as any)
+      router.replace(LOGIN_SCREEN[role])
     } catch (err) {
       setPasswordMsg(errorMessage(err))
     }
@@ -161,7 +161,7 @@ export default function AccountScreen() {
       await deleteAccount({ variables: { password: deletePassword }, context: await authContext() })
       await clearSession(role)
       Alert.alert('Account deleted', 'Your account has been deleted.')
-      router.replace(LOGIN_SCREEN[role] as any)
+      router.replace(LOGIN_SCREEN[role])
     } catch (err) {
       setDataMsg(errorMessage(err))
     }

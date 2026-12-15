@@ -22,6 +22,10 @@ import { imageUri } from '../../../config'
 import { type CartItem, type FreshProduct, cartTotalCents, formatAmount, formatMoney, parseCart, reconcileCart } from '../../../cart'
 import { ShippingFields } from '../../../components/delivery'
 import { addressError, cleanAddress, emptyAddress, type ShippingAddress } from '../../../shipping'
+import { type AuthPayload, required } from '../../../apiTypes'
+import { errorMessage } from '../../../errors'
+
+type PlacedOrder = { id: string; status: string; total: number }
 
 const REGISTER_CUSTOMER_MUTATION = gql`
   mutation RegisterCustomer($email: String!, $password: String!, $fullName: String!) {
@@ -94,7 +98,7 @@ export default function CheckoutScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [fullName, setFullName] = useState('')
   const [customerToken, setCustomerToken] = useState<string | null>(null)
-  const [orderResult, setOrderResult] = useState<any>(null)
+  const [orderResult, setOrderResult] = useState<PlacedOrder | null>(null)
   const [errorMsg, setErrorMsg] = useState('')
   const [shipping, setShipping] = useState<ShippingAddress>(emptyAddress)
 
@@ -110,9 +114,9 @@ export default function CheckoutScreen() {
     load()
   }, [cartKey])
 
-  const [registerCustomer, { loading: registering }] = useMutation(REGISTER_CUSTOMER_MUTATION)
-  const [loginCustomer, { loading: loggingIn }] = useMutation(LOGIN_CUSTOMER_MUTATION)
-  const [createOrder, { loading: ordering }] = useMutation(CREATE_ORDER_MUTATION)
+  const [registerCustomer, { loading: registering }] = useMutation<{ registerCustomer: AuthPayload }>(REGISTER_CUSTOMER_MUTATION)
+  const [loginCustomer, { loading: loggingIn }] = useMutation<{ loginCustomer: AuthPayload }>(LOGIN_CUSTOMER_MUTATION)
+  const [createOrder, { loading: ordering }] = useMutation<{ createOrder: PlacedOrder }>(CREATE_ORDER_MUTATION)
   const client = useApolloClient()
 
   // Check the cart against the store's current prices and stock, and say
@@ -143,17 +147,17 @@ export default function CheckoutScreen() {
     try {
       if (mode === 'register') {
         const result = await registerCustomer({ variables: { email, password, fullName } })
-        const data: any = result.data
-        await saveSession('customer', data.registerCustomer.token, data.registerCustomer.refreshToken)
-        setCustomerToken(data.registerCustomer.token)
+        const auth = required(result.data?.registerCustomer, 'Sign-up')
+        await saveSession('customer', auth.token, auth.refreshToken)
+        setCustomerToken(auth.token)
       } else {
         const result = await loginCustomer({ variables: { email, password } })
-        const data: any = result.data
-        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
-        setCustomerToken(data.loginCustomer.token)
+        const auth = required(result.data?.loginCustomer, 'Login')
+        await saveSession('customer', auth.token, auth.refreshToken)
+        setCustomerToken(auth.token)
       }
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 
@@ -192,11 +196,11 @@ export default function CheckoutScreen() {
         },
         context: { headers: { authorization: `Bearer ${customerToken}` } },
       })
-      setOrderResult((result.data as any).createOrder)
+      setOrderResult(required(result.data?.createOrder, 'Placing the order'))
       await AsyncStorage.removeItem(cartKey)
       await clearOrderKey(slug)
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
       // Prices or stock may have changed: show the cart as it is now.
       prices.refetch?.()
     } finally {
@@ -211,10 +215,10 @@ export default function CheckoutScreen() {
         <Text style={styles.successText}>Order #{orderResult.id}</Text>
         <Text style={styles.successText}>Total: {formatAmount(orderResult.total)}</Text>
         <Text style={styles.successText}>Status: {orderResult.status}</Text>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}` as any)}>
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push(`/store/${slug}`)}>
           <Text style={styles.backButtonText}>Back to Store</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+        <TouchableOpacity style={styles.backButton} onPress={() => router.push('/my-orders')} accessibilityRole="button">
           <Text style={styles.backButtonText}>View My Orders</Text>
         </TouchableOpacity>
       </View>

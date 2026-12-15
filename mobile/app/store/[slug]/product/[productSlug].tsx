@@ -106,7 +106,7 @@ export default function ProductDetailScreen() {
 
   const handleBuyNow = async () => {
     await addItemToCart()
-    router.push(`/store/${slug}/checkout` as any)
+    router.push(`/store/${slug}/checkout`)
   }
 
   return (

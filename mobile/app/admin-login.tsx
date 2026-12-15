@@ -14,6 +14,8 @@ import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useRouter } from 'expo-router'
 import { saveSession } from '../session'
+import { errorMessage } from '../errors'
+import { type AuthPayload, required } from '../apiTypes'
 
 const LOGIN_ADMIN_MUTATION = gql`
   mutation LoginAdmin($email: String!, $password: String!) {
@@ -31,17 +33,17 @@ export default function AdminLoginScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const [loginAdmin, { loading }] = useMutation(LOGIN_ADMIN_MUTATION)
+  const [loginAdmin, { loading }] = useMutation<{ loginAdmin: AuthPayload }>(LOGIN_ADMIN_MUTATION)
 
   const handleLogin = async () => {
     setErrorMsg('')
     try {
       const result = await loginAdmin({ variables: { email, password } })
-      const data: any = result.data
-      await saveSession('admin', data.loginAdmin.token, data.loginAdmin.refreshToken)
+      const auth = required(result.data?.loginAdmin, 'Login')
+      await saveSession('admin', auth.token, auth.refreshToken)
       router.replace('/admin-dashboard')
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 
@@ -91,7 +93,7 @@ export default function AdminLoginScreen() {
 
           {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
           <TouchableOpacity
-            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: 'admin' } })}
+            onPress={() => router.push({ pathname: '/forgot-password', params: { role: 'admin' } })}
             accessibilityRole="link"
           >
             <Text style={styles.errorText}>Forgot your password?</Text>

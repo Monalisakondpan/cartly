@@ -170,12 +170,12 @@ export default function DashboardScreen() {
   }
 
   const handleAddProduct = () => {
-    router.push('/product-form' as any)
+    router.push('/product-form')
   }
 
   const handleEditProduct = (product: Product) => {
     router.push({
-      pathname: '/product-form' as any,
+      pathname: '/product-form',
       params: {
         id: product.id,
         name: product.name,
@@ -270,16 +270,16 @@ export default function DashboardScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Dashboard</Text>
         <View style={styles.headerButtons}>
-          <TouchableOpacity onPress={() => router.push('/orders' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/orders')} accessibilityRole="button">
             <Text style={styles.ordersText}>Orders</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push('/store-audit' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/store-audit')} accessibilityRole="button">
             <Text style={styles.ordersText}>AI Audit</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push('/store-settings' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/store-settings')} accessibilityRole="button">
             <Text style={styles.ordersText}>Store</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push('/account?role=owner' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/account?role=owner')} accessibilityRole="button">
             <Text style={styles.ordersText}>Account</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>

@@ -92,7 +92,7 @@ export default function OrdersScreen() {
   const changeStatus = async (orderId: string, status: string) => {
     try {
       await updateStatus({ variables: { orderId, status } })
-    } catch (err: any) {
+    } catch (err) {
       Alert.alert('Could not change the status', errorMessage(err))
     }
     refetch()

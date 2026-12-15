@@ -21,7 +21,7 @@ export default function LandingScreen() {
             <TouchableOpacity style={styles.primaryButton} onPress={() => router.push('/register')}>
               <Text style={styles.primaryButtonText}>Start for free</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.secondaryButton} onPress={() => router.push('/explore' as any)}>
+            <TouchableOpacity style={styles.secondaryButton} onPress={() => router.push('/explore')}>
               <Text style={styles.secondaryButtonText}>Explore Stores</Text>
             </TouchableOpacity>
           </View>
@@ -65,12 +65,12 @@ export default function LandingScreen() {
         </TouchableOpacity>
 
         <Text style={styles.sectionTitle}>Products</Text>
-        <TouchableOpacity style={styles.featureCard} onPress={() => router.push('/explore' as any)}>
+        <TouchableOpacity style={styles.featureCard} onPress={() => router.push('/explore')}>
           <Text style={styles.featureIcon}>🏬</Text>
           <Text style={styles.featureTitle}>Store Management</Text>
           <Text style={styles.featureText}>Create and customize your storefront in a few clicks.</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.featureCard} onPress={() => router.push('/explore' as any)}>
+        <TouchableOpacity style={styles.featureCard} onPress={() => router.push('/explore')}>
           <Text style={styles.featureIcon}>🛍️</Text>
           <Text style={styles.featureTitle}>Product Catalog</Text>
           <Text style={styles.featureText}>Full CRUD, categories, and image uploads built in.</Text>
@@ -92,7 +92,7 @@ export default function LandingScreen() {
               <TouchableOpacity onPress={() => router.push('/register')}>
                 <Text style={styles.footerLink}>Start for free</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.push('/explore' as any)}>
+              <TouchableOpacity onPress={() => router.push('/explore')}>
                 <Text style={styles.footerLink}>Demo Store</Text>
               </TouchableOpacity>
             </View>
@@ -122,10 +122,10 @@ export default function LandingScreen() {
 
             <View style={styles.footerColumn}>
               <Text style={styles.footerHeading}>Legal</Text>
-              <TouchableOpacity onPress={() => router.push('/terms' as any)}>
+              <TouchableOpacity onPress={() => router.push('/terms')}>
                 <Text style={styles.footerLink}>Terms</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={() => router.push('/privacy' as any)}>
+              <TouchableOpacity onPress={() => router.push('/privacy')}>
                 <Text style={styles.footerLink}>Privacy</Text>
               </TouchableOpacity>
             </View>

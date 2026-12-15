@@ -65,7 +65,7 @@ export default function ExploreStoresScreen() {
           <Text style={styles.headerSubtitle}>Browse stores built on Cartly</Text>
         </View>
         {isCustomer ? (
-          <TouchableOpacity style={styles.loginButton} onPress={() => router.push('/my-orders' as any)} accessibilityRole="button">
+          <TouchableOpacity style={styles.loginButton} onPress={() => router.push('/my-orders')} accessibilityRole="button">
             <Text style={styles.loginButtonText}>My Orders</Text>
           </TouchableOpacity>
         ) : (
@@ -80,7 +80,7 @@ export default function ExploreStoresScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         renderItem={({ item }) => (
-          <TouchableOpacity style={styles.card} onPress={() => router.push(`/store/${item.slug}` as any)}>
+          <TouchableOpacity style={styles.card} onPress={() => router.push(`/store/${item.slug}`)}>
             <Text style={styles.storeName}>{item.name}</Text>
             {item.description && (
               <Text style={styles.storeDescription} numberOfLines={2}>
@@ -96,13 +96,13 @@ export default function ExploreStoresScreen() {
           <>
           <Pager offset={offset} hasNext={storesPage.hasNext} onChange={setOffset} />
           <View style={styles.footer}>
-            <TouchableOpacity onPress={() => router.push('/terms' as any)}>
+            <TouchableOpacity onPress={() => router.push('/terms')}>
               <Text style={styles.footerLink}>Terms</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/privacy' as any)}>
+            <TouchableOpacity onPress={() => router.push('/privacy')}>
               <Text style={styles.footerLink}>Privacy</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/admin-login' as any)}>
+            <TouchableOpacity onPress={() => router.push('/admin-login')}>
               <Text style={styles.footerLink}>Admin</Text>
             </TouchableOpacity>
           </View>

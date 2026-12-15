@@ -223,7 +223,7 @@ export default function AdminDashboardScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Cartly Admin</Text>
         <View style={{ flexDirection: 'row', gap: 16 }}>
-          <TouchableOpacity onPress={() => router.push('/account?role=admin' as any)} accessibilityRole="button">
+          <TouchableOpacity onPress={() => router.push('/account?role=admin')} accessibilityRole="button">
             <Text style={styles.logoutText}>Account</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={handleLogout}>

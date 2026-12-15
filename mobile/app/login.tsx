@@ -14,6 +14,8 @@ import { useMutation } from '@apollo/client/react'
 import { gql } from '@apollo/client'
 import { useRouter } from 'expo-router'
 import { saveSession } from '../session'
+import { errorMessage } from '../errors'
+import { type AuthPayload, required } from '../apiTypes'
 
 const LOGIN_MUTATION = gql`
   mutation Login($email: String!, $password: String!) {
@@ -41,25 +43,25 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
-  const [login, { loading: loadingSeller }] = useMutation(LOGIN_MUTATION)
-  const [loginCustomer, { loading: loadingCustomer }] = useMutation(LOGIN_CUSTOMER_MUTATION)
+  const [login, { loading: loadingSeller }] = useMutation<{ login: AuthPayload }>(LOGIN_MUTATION)
+  const [loginCustomer, { loading: loadingCustomer }] = useMutation<{ loginCustomer: AuthPayload }>(LOGIN_CUSTOMER_MUTATION)
 
   const handleLogin = async () => {
     setErrorMsg('')
     try {
       if (accountType === 'seller') {
         const result = await login({ variables: { email, password } })
-        const data: any = result.data
-        await saveSession('owner', data.login.token, data.login.refreshToken)
+        const auth = required(result.data?.login, 'Login')
+        await saveSession('owner', auth.token, auth.refreshToken)
         router.replace('/dashboard')
       } else {
         const result = await loginCustomer({ variables: { email, password } })
-        const data: any = result.data
-        await saveSession('customer', data.loginCustomer.token, data.loginCustomer.refreshToken)
-        router.replace('/explore' as any)
+        const auth = required(result.data?.loginCustomer, 'Login')
+        await saveSession('customer', auth.token, auth.refreshToken)
+        router.replace('/explore')
       }
-    } catch (err: any) {
-      setErrorMsg(err.message)
+    } catch (err) {
+      setErrorMsg(errorMessage(err))
     }
   }
 
@@ -132,7 +134,7 @@ export default function LoginScreen() {
           ) : null}
 
           <TouchableOpacity
-            onPress={() => router.push({ pathname: '/forgot-password' as any, params: { role: accountType === 'seller' ? 'owner' : 'customer' } })}
+            onPress={() => router.push({ pathname: '/forgot-password', params: { role: accountType === 'seller' ? 'owner' : 'customer' } })}
             accessibilityRole="link"
           >
             <Text style={styles.linkText}>Forgot your password?</Text>
