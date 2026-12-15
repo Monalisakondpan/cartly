@@ -685,7 +685,8 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-	zlog.Info().Str("store_id", storeID).Int64("orders_cancelled", cancelled).Msg("store closed by its seller")
+	r.notifyOrderStatus(ctx, "cancelled", cancelled...)
+	zlog.Info().Str("store_id", storeID).Int("orders_cancelled", len(cancelled)).Msg("store closed by its seller")
 	return true, nil
 }
 
@@ -763,7 +764,8 @@ func (r *mutationResolver) AdminDeleteStore(ctx context.Context, storeID string)
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
-	zlog.Info().Str("store_id", storeID).Str("admin_id", user.UserID).Int64("orders_cancelled", cancelled).
+	r.notifyOrderStatus(ctx, "cancelled", cancelled...)
+	zlog.Info().Str("store_id", storeID).Str("admin_id", user.UserID).Int("orders_cancelled", len(cancelled)).
 		Msg("store closed and seller account deleted by admin")
 	return true, nil
 }

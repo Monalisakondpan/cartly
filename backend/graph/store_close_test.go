@@ -98,11 +98,11 @@ func closeStoreOnce(f *orderFixture, storeID string) (int64, error) {
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	n, err := closeStore(ctx, tx, storeID)
+	ids, err := closeStore(ctx, tx, storeID)
 	if err != nil {
 		return 0, err
 	}
-	return n, tx.Commit(ctx)
+	return int64(len(ids)), tx.Commit(ctx)
 }
 
 func TestAdminDeleteStore_KeepsOrdersRemovesSeller(t *testing.T) {

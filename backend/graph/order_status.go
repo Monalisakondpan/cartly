@@ -108,5 +108,11 @@ func (r *Resolver) changeOrderStatus(ctx context.Context, who orderActor, orderI
 	if err := loadOrderItems(ctx, tx, []*model.Order{&o}); err != nil {
 		return nil, err
 	}
-	return &o, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	if from != to {
+		r.notifyOrderStatus(ctx, to, orderID)
+	}
+	return &o, nil
 }
