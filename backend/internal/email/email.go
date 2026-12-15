@@ -242,3 +242,9 @@ func smtpSend(ctx context.Context, cfg Config, to string, raw []byte) error {
 	}
 	return c.Quit()
 }
+
+// Normalize puts an email address in its stored form: trimmed and in lower
+// case, so Ann@Example.com and ann@example.com are the same account.
+func Normalize(addr string) string {
+	return strings.ToLower(strings.TrimSpace(addr))
+}

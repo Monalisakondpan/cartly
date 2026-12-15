@@ -78,6 +78,7 @@ func (r *mutationResolver) CreateProduct(ctx context.Context, input model.NewPro
 
 // Register is the resolver for the register field.
 func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInput) (*model.AuthUser, error) {
+	input.Email = email.Normalize(input.Email)
 	if err := email.ValidAddress(input.Email); err != nil {
 		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
 	}
@@ -106,6 +107,7 @@ func (r *mutationResolver) Register(ctx context.Context, input model.RegisterInp
 
 // Login is the resolver for the login field.
 func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*model.AuthPayload, error) {
+	input.Email = email.Normalize(input.Email)
 	if err := r.checkLoginLock(ctx, "owner", input.Email); err != nil {
 		return nil, err
 	}
@@ -113,7 +115,7 @@ func (r *mutationResolver) Login(ctx context.Context, input model.LoginInput) (*
 	var passwordHash string
 	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, role, password_hash, suspended_at IS NOT NULL FROM users WHERE email = $1`,
+		`SELECT id, email, role, password_hash, suspended_at IS NOT NULL FROM users WHERE LOWER(email) = $1`,
 		input.Email,
 	).Scan(&user.ID, &user.Email, &user.Role, &passwordHash, &suspended)
 	if err != nil {
@@ -340,6 +342,7 @@ func (r *mutationResolver) DeleteCategory(ctx context.Context, id string) (bool,
 
 // RegisterCustomer is the resolver for the registerCustomer field.
 func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.RegisterCustomerInput) (*model.CustomerAuthPayload, error) {
+	input.Email = email.Normalize(input.Email)
 	if err := email.ValidAddress(input.Email); err != nil {
 		return nil, apperr.New(apperr.BadInput, "please enter a valid email address")
 	}
@@ -395,6 +398,7 @@ func (r *mutationResolver) RegisterCustomer(ctx context.Context, input model.Reg
 
 // LoginCustomer is the resolver for the loginCustomer field.
 func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginCustomerInput) (*model.CustomerAuthPayload, error) {
+	input.Email = email.Normalize(input.Email)
 	if err := r.checkLoginLock(ctx, "customer", input.Email); err != nil {
 		return nil, err
 	}
@@ -402,7 +406,7 @@ func (r *mutationResolver) LoginCustomer(ctx context.Context, input model.LoginC
 	var passwordHash string
 	var suspended bool
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, full_name, password_hash, suspended_at IS NOT NULL FROM customers WHERE email = $1`,
+		`SELECT id, email, full_name, password_hash, suspended_at IS NOT NULL FROM customers WHERE LOWER(email) = $1`,
 		input.Email,
 	).Scan(&customer.ID, &customer.Email, &customer.FullName, &passwordHash, &suspended)
 	if err != nil {
@@ -660,13 +664,14 @@ func (r *mutationResolver) DeleteStore(ctx context.Context) (bool, error) {
 
 // LoginAdmin is the resolver for the loginAdmin field.
 func (r *mutationResolver) LoginAdmin(ctx context.Context, input model.LoginAdminInput) (*model.AdminAuthPayload, error) {
+	input.Email = email.Normalize(input.Email)
 	if err := r.checkLoginLock(ctx, "admin", input.Email); err != nil {
 		return nil, err
 	}
 	var admin model.Admin
 	var passwordHash string
 	err := r.DB.QueryRow(ctx,
-		`SELECT id, email, password_hash FROM admins WHERE email = $1`,
+		`SELECT id, email, password_hash FROM admins WHERE LOWER(email) = $1`,
 		input.Email,
 	).Scan(&admin.ID, &admin.Email, &passwordHash)
 	if err != nil {
@@ -843,8 +848,11 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 
 	// Unknown emails get the same "true" answer as real ones, so this form
 	// can't be used to find out who has an account.
-	query := fmt.Sprintf(`SELECT id FROM %s WHERE email = $1`, tableName)
-	err := r.DB.QueryRow(ctx, query, emailAddress).Scan(&subjectID)
+	// Addresses are matched without regard to case, and the link goes to the
+	// address on the account.
+	var accountEmail string
+	query := fmt.Sprintf(`SELECT id, email FROM %s WHERE LOWER(email) = $1`, tableName)
+	err := r.DB.QueryRow(ctx, query, email.Normalize(emailAddress)).Scan(&subjectID, &accountEmail)
 	if err != nil {
 		return true, nil
 	}
@@ -868,7 +876,7 @@ func (r *mutationResolver) RequestPasswordReset(ctx context.Context, emailAddres
 
 	resetLink := fmt.Sprintf("%s/reset-password?token=%s&role=%s",
 		r.Config.FrontendURL, url.QueryEscape(resetToken), url.QueryEscape(role))
-	r.Mailer.SendAsync(emailAddress, email.PasswordReset(resetLink), "password_reset")
+	r.Mailer.SendAsync(accountEmail, email.PasswordReset(resetLink), "password_reset")
 
 	return true, nil
 }
