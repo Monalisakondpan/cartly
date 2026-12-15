@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- build: compile static binaries ----
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 # Optional module proxy for networks that can't reach the default one,
 # e.g. docker compose build --build-arg GOPROXY=direct. Unset: Go's default.
